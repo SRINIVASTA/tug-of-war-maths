@@ -19,6 +19,8 @@ jobs:
 
       - name: Install Playwright & Browsers
         run: |
+          sudo apt-get update
+          echo 'Acquire::Retries "3";' | sudo tee /etc/apt/apt-conf.d/80-retries
           npm init -y
           npm install playwright
           npx playwright install chromium --with-deps
@@ -43,7 +45,6 @@ jobs:
               
               try {
                 console.log("Navigating to secure endpoint...");
-                // Bypassed networkidle block, increased cold start buffer to 2 minutes
                 await page.goto(process.env.STREAMLIT_URL, { waitUntil: "domcontentloaded", timeout: 120000 });
                 await page.waitForTimeout(5000);
 
