@@ -226,11 +226,13 @@ def render_footer() -> None:
     }
     </style>
     <div class="footer">
-        <span><strong>© 2026 T A Srinivas.</strong> All Rights Reserved. Prototype for portfolio display. For commercial licensing requests, please use the contact channels.</span>
+        <span>🪢 <strong>Tug-of-War Maths &amp; Engineering Arena</strong> • Built by <strong>T A Srinivas (Srinivasta)</strong> • Tanakala AI Solutions</span>
         <span class="footer-separator">|</span>
-        <a href="https://www.linkedin.com/in/srinivas-t-a-557637119/" target="_blank" rel="noopener noreferrer">LinkedIn Profile</a>
-        <span class="footer-separator">|</span>
-        <a href="mailto:tasrinivass@gmail.com">Contact Me</a>
+        <a href="https://www.linkedin.com/in/srinivas-t-a-557637119/" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+        <span class="footer-separator">•</span>
+        <a href="https://srinivasta.github.io" target="_blank" rel="noopener noreferrer">Website</a>
+        <span class="footer-separator">•</span>
+        <a href="mailto:tasrinivass@gmail.com">Email</a>
     </div>
     """
     st.markdown(footer_html, unsafe_allow_html=True)
