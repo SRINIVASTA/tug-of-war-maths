@@ -26,7 +26,7 @@ ALL_STREAMS = [
 
 @pytest.mark.parametrize("stream", ALL_STREAMS)
 def test_problem_generation_and_choices(stream: str) -> None:
-    """Runs 40 randomized checks per stream (520+ total) to verify valid 4-option MCQs."""
+    """Runs 40 randomized checks per stream (560 total) to verify valid 4-option MCQs."""
     for _ in range(40):
         prob = MathEngine.generate(stream)
         assert isinstance(prob, MathProblem)
@@ -38,18 +38,30 @@ def test_problem_generation_and_choices(stream: str) -> None:
         assert prob.answer in prob.choices, f"Answer '{prob.answer}' missing from {prob.choices}"
 
 
+@pytest.mark.parametrize("stream", ALL_STREAMS)
+def test_fifty_unique_questions_per_stream(stream: str) -> None:
+    """Verifies every stream can produce 50 distinct questions without duplication."""
+    seen = set()
+    for _ in range(500):
+        prob = MathEngine.generate(stream)
+        seen.add(prob.question)
+        if len(seen) == 50:
+            break
+    assert len(seen) >= 50, f"Stream '{stream}' only generated {len(seen)} unique questions."
+
+
 def test_invalid_stream_raises_error() -> None:
     """Ensures unknown stream names raise a clean ValueError."""
     with pytest.raises(ValueError, match="Unknown academic stream"):
         MathEngine.generate("Non-Existent Stream")
 
 
-@pytest.mark.parametrize("rope_pos", [-10, -5, 0, 5, 10])
+@pytest.mark.parametrize("rope_pos", [-50, -10, -5, 0, 5, 10, 50])
 def test_svg_arena_clamping_and_rendering(rope_pos: int) -> None:
     """Verifies SVG arena renders valid markup and clamps extreme rope positions safely."""
     svg_output = render_arena_svg(
         rope_pos=rope_pos,
-        win_threshold=5,
+        win_threshold=50,
         team_a_name="TEAM A",
         team_b_name="TEAM B",
     )
