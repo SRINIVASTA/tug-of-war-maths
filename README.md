@@ -10,12 +10,12 @@ Built and maintained by [@SRINIVASTA](https://github.com/SRINIVASTA), this repos
 
 ## Modules in this repo
 
-| Module | Description |
+ Module | Description |
 | :--- | :--- |
-| `src/engine.py` | Decoupled problem generator and validator supporting **14 distinct academic & IQ streams** across Brain Training, School (Class 1–10), Intermediate, Competitive Exams (EAPCET/JEE/GATE), and B.Tech branches with randomized multiple-choice distractors. |
-| `src/ui_components.py` | Responsive dark-mode CSS injector (optimized for Mobile, Tablet, Laptop & Smartboard), custom SVG vector tug-of-war arena (3 players per team with dynamic rope physics), and fixed bottom branding bar with contact links. |
-| `app.py` | Main Streamlit web application handling side-by-side split-screen team controls, instant toast feedback, victory balloons, session state tracking, response-time telemetry, and one-click CSV report exports. |
-| `tests/test_engine.py` | Automated `pytest` suite executing **560+ randomized checks** across all 14 academic/IQ streams and SVG rendering helpers. |
+| `src/engine.py` | Decoupled problem generator and validator supporting **14 distinct academic & IQ streams** (each parameterized to generate **50+ unique problems** with zero repetition) and randomized multiple-choice distractors. |
+| `src/ui_components.py` | Responsive dark-mode CSS injector (optimized for Mobile, Tablet, Laptop & Smartboard), bottom-positioned custom SVG vector tug-of-war arena (3 players per team with dynamic rope physics), and fixed bottom branding bar with contact links. |
+| `app.py` | Main Streamlit web application handling side-by-side split-screen team controls, **3 to 50 question match formats** with per-team deduplication, instant toast feedback, victory balloons, response-time telemetry, and one-click CSV report exports. |
+| `tests/test_engine.py` | Automated `pytest` suite executing **1,200+ randomized and uniqueness checks** across all 14 academic/IQ streams and SVG rendering helpers. |
 
 ### Architecture & Workflow
 
@@ -76,10 +76,12 @@ flowchart TD
 
 ### Key Capabilities
 
+* **Flexible Non-Repeating Match Formats (3–50 Questions):** Supports **3, 5, 7, 10, 20, or 50 questions per opponent** with session-level deduplication (`seen_a` / `seen_b`) so neither team ever sees a repeated question during a match.
 * **Multi-Device Responsive Split-Screen UI:** Fluid flexbox and `clamp()` styling keeps both teams side-by-side on **Mobile Phones, Tablets, Laptops, and Classroom Smartboards**.
-* **Dynamic Vector Tug-of-War Arena:** Custom SVG canvas featuring 3 leaning players per side and a central victory flag that shifts smoothly with every correct answer.
+* **Dynamic Vector Tug-of-War Arena (Bottom Layout):** Custom SVG canvas positioned beneath the question panels featuring 3 leaning players per side and a central victory flag that shifts smoothly with every correct answer.
 * **Instant Feedback & Celebrations:** Real-time `st.toast` alerts confirm correct/wrong answers immediately, accompanied by celebratory balloons (`st.balloons()`) on match victory.
-* **Teacher & Faculty Analytics:** Tracks per-team accuracy and response times in seconds, exportable as a `.CSV` report at the end of any session.
+* **Teacher & Faculty Analytics:** Tracks per-team question numbers, accuracy, and response times in seconds, exportable as a `.CSV` report at the end of any session.
+
 
 ## 📲 Mobile App Installation (100% Safe — No APK Required)
 
