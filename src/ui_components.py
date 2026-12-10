@@ -130,7 +130,7 @@ def render_arena_svg(
     team_a_name: str = "TEAM ALPHA",
     team_b_name: str = "TEAM OMEGA",
 ) -> None:
-    """Renders a zero-CDN 3D perspective Tug-of-War stadium arena with falling losers."""
+    """Renders a zero-CDN 3D perspective Tug-of-War stadium arena with sound effects."""
     safe_threshold = max(1, win_threshold)
     clamped_pos = max(-safe_threshold, min(safe_threshold, rope_pos))
     target_x = (clamped_pos / safe_threshold) * 165.0
@@ -155,7 +155,6 @@ def render_arena_svg(
 
     team_a_wins = "true" if a_wins else "false"
     team_b_wins = "true" if b_wins else "false"
-
     html_code = f"""
     <!DOCTYPE html>
     <html>
@@ -168,6 +167,7 @@ def render_arena_svg(
           overflow: hidden;
         }}
         .arena-wrapper {{
+          position: relative;
           width: 100%;
           max-width: 1200px;
           margin: 0 auto;
@@ -187,12 +187,20 @@ def render_arena_svg(
     </head>
     <body>
       <div class="arena-wrapper">
+        <button id="soundToggle" style="
+          position:absolute; top:8px; right:12px; z-index:20;
+          background:rgba(15,23,42,0.85); color:#f8fafc;
+          border:1px solid #334155; border-radius:8px;
+          padding:3px 9px; font-size:12px; font-weight:700; cursor:pointer;">
+          🔊 SFX ON
+        </button>
         <canvas id="arena3D" width="900" height="225"></canvas>
       </div>
 
       <script>
         const canvas = document.getElementById("arena3D");
         const ctx = canvas.getContext("2d");
+        const soundBtn = document.getElementById("soundToggle");
 
         const targetX = {target_x};
         const teamAName = {repr(team_a_name)};
@@ -202,6 +210,110 @@ def render_arena_svg(
         const teamAWins = {team_a_wins};
         const teamBWins = {team_b_wins};
 
+        // --- WEB AUDIO SYNTHESIZER (ZERO EXTERNAL FILES) ---
+        let soundEnabled = true;
+        let winSoundPlayed = false;
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        let audioCtx = null;
+
+        function ensureAudio() {{
+          if (!audioCtx && AudioCtx) {{
+            audioCtx = new AudioCtx();
+          }}
+          if (audioCtx && audioCtx.state === "suspended") {{
+            audioCtx.resume();
+          }}
+        }}
+
+        soundBtn.addEventListener("click", () => {{
+          soundEnabled = !soundEnabled;
+          soundBtn.textContent = soundEnabled ? "🔊 SFX ON" : "🔇 SFX OFF";
+          ensureAudio();
+        }});
+
+        window.addEventListener("pointerdown", ensureAudio, {{ once: true }});
+
+        function playPullWhoosh() {{
+          if (!soundEnabled || !audioCtx) return;
+          const now = audioCtx.currentTime;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(160, now);
+          osc.frequency.exponentialRampToValueAtTime(340, now + 0.16);
+          gain.gain.setValueAtTime(0.14, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + 0.19);
+        }}
+
+        function playLoserFallThud() {{
+          if (!soundEnabled || !audioCtx) return;
+          const now = audioCtx.currentTime;
+
+          // Heavy ground impact bass drop
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(135, now);
+          osc.frequency.exponentialRampToValueAtTime(34, now + 0.38);
+          gain.gain.setValueAtTime(0.45, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + 0.43);
+
+          // Turf impact crunch noise
+          const bufferSize = audioCtx.sampleRate * 0.22;
+          const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+          const data = buffer.getChannelData(0);
+          for (let i = 0; i < bufferSize; i++) {{
+            data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (audioCtx.sampleRate * 0.06));
+          }}
+          const noise = audioCtx.createBufferSource();
+          noise.buffer = buffer;
+          const filter = audioCtx.createBiquadFilter();
+          filter.type = "lowpass";
+          filter.frequency.value = 420;
+          const nGain = audioCtx.createGain();
+          nGain.gain.setValueAtTime(0.28, now);
+          nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+          noise.connect(filter);
+          filter.connect(nGain);
+          nGain.connect(audioCtx.destination);
+          noise.start(now);
+        }}
+
+        function playWinnerFanfare() {{
+          if (!soundEnabled || !audioCtx) return;
+          const now = audioCtx.currentTime;
+          const notes = [523.25, 659.25, 783.99, 1046.50];
+          notes.forEach((freq, idx) => {{
+            const start = now + idx * 0.13;
+            const dur = idx === notes.length - 1 ? 0.55 : 0.22;
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = "triangle";
+            osc.frequency.setValueAtTime(freq, start);
+            gain.gain.setValueAtTime(0.001, start);
+            gain.gain.linearRampToValueAtTime(0.22, start + 0.03);
+            gain.gain.exponentialRampToValueAtTime(0.001, start + dur);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start(start);
+            osc.stop(start + dur + 0.02);
+          }});
+        }}
+
+        if (ropePosVal !== 0 && !teamAWins && !teamBWins) {{
+          ensureAudio();
+          playPullWhoosh();
+        }}
+
+        // --- 3D PERSPECTIVE ENGINE ---
         const FOV = 520;
         const CAM_Y = 125;
         const CAM_Z = 420;
@@ -327,6 +439,12 @@ def render_arena_svg(
 
           if (teamAWins || teamBWins) {{
             fallProgress = Math.min(1.0, fallProgress + 0.055);
+            if (!winSoundPlayed) {{
+              winSoundPlayed = true;
+              ensureAudio();
+              setTimeout(playLoserFallThud, 350);
+              setTimeout(playWinnerFanfare, 750);
+            }}
           }}
 
           const force = (targetX - currentX) * 0.085;
@@ -335,7 +453,7 @@ def render_arena_svg(
 
           ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-          // 1. 3D Stadium Turf Trapezoid
+          // 1. 3D Stadium Turf
           const fl = project3D(-430, 0, -95);
           const fr = project3D(430, 0, -95);
           const bl = project3D(-430, 0, 120);
@@ -380,13 +498,13 @@ def render_arena_svg(
           ctx.fillStyle = "#38bdf8";
           ctx.fillText(teamAName, 140, 28);
           ctx.fillStyle = "#fbbf24";
-          ctx.fillText(teamBName, 760, 28);
+          ctx.fillText(teamBName, 740, 28);
 
           // 4. 3D Rope & Center Flag
           const ropeY = 52 - fallProgress * 46 + (fallProgress > 0 ? 0 : Math.sin(tick * 3.5) * 1.4);
           const knotX = currentX;
 
-          draw3DLine(knotX - 280, ropeY, 0, knotX + 280, ropeY, 0, "#d97706", 7);
+          draw3DLine(knotX - 230, ropeY, 0, knotX + 230, ropeY, 0, "#d97706", 7);
 
           const kp = project3D(knotX, ropeY, 0);
           ctx.fillStyle = "#ef4444";
@@ -398,8 +516,7 @@ def render_arena_svg(
           ctx.fill();
           draw3DSphere(knotX, ropeY, 0, 6.5, "#ef4444", "#ffffff");
 
-          // 5. Render 3D Players sorted back-to-front (Z-order)
-          // Keep all 3 winners well inside the frame when celebrating
+          // 5. All 3 Winners Centered & All 3 Losers Falling
           const winPullA = teamAWins ? 55 : 0;
           const winPullB = teamBWins ? -55 : 0;
 
@@ -413,6 +530,7 @@ def render_arena_svg(
           ];
           roster.sort((a, b) => b.z - a.z);
           roster.forEach(p => draw3DPlayer(p.x, p.z, p.c1, p.c2, p.dir, p.ph, p.fall, p.win));
+
           // 6. 3D Victory Confetti
           if (teamAWins || teamBWins) {{
             confetti.forEach(c => {{
@@ -420,7 +538,7 @@ def render_arena_svg(
               c.x += c.vx;
               if (c.y < 0) {{
                 c.y = 140;
-                c.x = (teamAWins ? -160 : 160) + (Math.random() - 0.5) * 220;
+                c.x = (teamAWins ? -120 : 120) + (Math.random() - 0.5) * 220;
               }}
               const cp = project3D(c.x, c.y, c.z);
               ctx.fillStyle = c.color;
@@ -461,9 +579,9 @@ def render_footer() -> None:
     <div class="brand-footer">
         <span>🪢 <strong>Tug-of-War Maths &amp; Engineering Arena</strong> • Built by <strong>T A Srinivas (Srinivasta)</strong> • Tanakala AI Solutions</span>
         <span class="footer-separator">|</span>
-        <a href="https://www.linkedin.com/in/srinivas-t-a-557637119/" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+        <a href="https://linkedin.com" target="_blank" rel="noopener noreferrer">LinkedIn</a>
         <span class="footer-separator">•</span>
-        <a href="https://srinivasta.github.io" target="_blank" rel="noopener noreferrer">Website</a>
+        <a href="https://github.io" target="_blank" rel="noopener noreferrer">Website</a>
         <span class="footer-separator">•</span>
         <a href="mailto:tasrinivass@gmail.com">Email</a>
     </div>
