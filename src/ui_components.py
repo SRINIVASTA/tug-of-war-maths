@@ -130,10 +130,13 @@ def render_arena_svg(
     team_a_name: str = "TEAM ALPHA",
     team_b_name: str = "TEAM OMEGA",
 ) -> None:
-    """Renders a smooth 60 FPS animated 2D HTML5 Canvas tug-of-war arena."""
+    """Renders an interactive 3D WebGL (Three.js) tug-of-war arena with falling losers."""
     safe_threshold = max(1, win_threshold)
     clamped_pos = max(-safe_threshold, min(safe_threshold, rope_pos))
-    target_shift = (clamped_pos / safe_threshold) * 160.0
+    target_x = (clamped_pos / safe_threshold) * 4.2
+
+    team_a_wins = "true" if clamped_pos <= -safe_threshold else "false"
+    team_b_wins = "true" if clamped_pos >= safe_threshold else "false"
 
     html_code = f"""
     <!DOCTYPE html>
@@ -147,201 +150,261 @@ def render_arena_svg(
           overflow: hidden;
         }}
         .arena-wrapper {{
+          position: relative;
           width: 100%;
           max-width: 1200px;
           margin: 0 auto;
           background: #0f172a;
           border: 1px solid #1e293b;
           border-radius: 14px;
+          overflow: hidden;
           box-sizing: border-box;
-          padding: 4px;
         }}
-        canvas {{
+        .hud-bar {{
+          position: absolute;
+          top: 8px;
+          left: 0;
           width: 100%;
-          height: 215px;
-          display: block;
-          border-radius: 10px;
+          display: flex;
+          justify-content: space-between;
+          padding: 0 18px;
+          box-sizing: border-box;
+          font-family: system-ui, -apple-system, sans-serif;
+          font-weight: 800;
+          font-size: 13px;
+          pointer-events: none;
+          z-index: 10;
         }}
+        .team-a-label {{ color: #38bdf8; text-shadow: 0 2px 6px rgba(0,0,0,0.8); }}
+        .center-label {{ color: #f87171; text-shadow: 0 2px 6px rgba(0,0,0,0.8); }}
+        .team-b-label {{ color: #fbbf24; text-shadow: 0 2px 6px rgba(0,0,0,0.8); }}
       </style>
+      <script src="https://cloudflare.com"></script>
     </head>
     <body>
-      <div class="arena-wrapper">
-        <canvas id="arenaCanvas" width="900" height="215"></canvas>
+      <div class="arena-wrapper" id="container">
+        <div class="hud-bar">
+          <span class="team-a-label">{team_a_name}</span>
+          <span class="center-label" id="statusHud">VICTORY LINE ({rope_pos} / ±{safe_threshold})</span>
+          <span class="team-b-label">{team_b_name}</span>
+        </div>
       </div>
 
       <script>
-        const canvas = document.getElementById("arenaCanvas");
-        const ctx = canvas.getContext("2d");
-
-        const targetShift = {target_shift};
+        const container = document.getElementById("container");
+        const statusHud = document.getElementById("statusHud");
+        const targetX = {target_x};
+        const teamAWins = {team_a_wins};
+        const teamBWins = {team_b_wins};
         const teamAName = {repr(team_a_name)};
         const teamBName = {repr(team_b_name)};
-        const ropePosVal = {rope_pos};
-        const winThreshVal = {safe_threshold};
 
-        let currentShift = targetShift * 0.7;
-        let velocity = 0;
-        let tick = 0;
+        if (teamAWins) statusHud.textContent = "🏆 " + teamAName + " WINS!";
+        if (teamBWins) statusHud.textContent = "🏆 " + teamBName + " WINS!";
 
-        const particles = Array.from({{ length: 18 }}, () => ({{
-          x: 450 + (Math.random() - 0.5) * 420,
-          y: 172 + Math.random() * 6,
-          vx: (Math.random() - 0.5) * 1.4,
-          vy: -Math.random() * 0.9 - 0.2,
-          r: Math.random() * 3 + 1.5,
-          alpha: Math.random() * 0.6 + 0.2
-        }}));
+        const width = container.clientWidth || 900;
+        const height = 225;
 
-        function drawPlayer(x, baseY, color, headColor, dir, phase) {{
-          const pullPulse = Math.sin(phase) * 4;
-          const leanX = dir * 16 + (dir * pullPulse * 0.4);
-          const legStride = Math.cos(phase) * 6;
+        // 1. Scene & Camera
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x0f172a);
+        scene.fog = new THREE.Fog(0x0f172a, 14, 38);
 
-          ctx.save();
-          ctx.strokeStyle = color;
-          ctx.lineWidth = 5;
-          ctx.lineCap = "round";
+        const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100);
+        camera.position.set(0, 4.6, 12.2);
+        camera.lookAt(0, 1.0, 0);
 
-          // Head
-          ctx.fillStyle = headColor;
-          ctx.beginPath();
-          ctx.arc(x + leanX * 1.2, baseY - 88 + Math.abs(pullPulse) * 0.3, 12, 0, Math.PI * 2);
-          ctx.fill();
+        const renderer = new THREE.WebGLRenderer({{ antialias: true }});
+        renderer.setSize(width, height);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        container.appendChild(renderer.domElement);
+
+        // 2. Stadium Lighting
+        const hemiLight = new THREE.HemisphereLight(0xe2e8f0, 0x1e293b, 1.0);
+        scene.add(hemiLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 1.1);
+        dirLight.position.set(5, 11, 7);
+        dirLight.castShadow = true;
+        scene.add(dirLight);
+
+        // 3. Arena Turf & Victory Lines
+        const turf = new THREE.Mesh(
+          new THREE.BoxGeometry(28, 0.4, 8),
+          new THREE.MeshStandardMaterial({{ color: 0x1e293b, roughness: 0.9 }})
+        );
+        turf.position.y = -0.2;
+        turf.receiveShadow = true;
+        scene.add(turf);
+
+        function addMarkerLine(xPos, hexColor) {{
+          const line = new THREE.Mesh(
+            new THREE.BoxGeometry(0.1, 0.03, 5.2),
+            new THREE.MeshBasicMaterial({{ color: hexColor }})
+          );
+          line.position.set(xPos, 0.015, 0);
+          scene.add(line);
+        }}
+        addMarkerLine(-4.2, 0x38bdf8); // Team A Win Line
+        addMarkerLine(0.0, 0xef4444);  // Center Victory Line
+        addMarkerLine(4.2, 0xfbbf24);  // Team B Win Line
+
+        // 4. Moving Tug-of-War Rig (Rope + Center Flag)
+        const rig = new THREE.Group();
+        scene.add(rig);
+
+        const rope = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.065, 0.065, 11.5, 12),
+          new THREE.MeshStandardMaterial({{ color: 0xd97706, roughness: 0.6 }})
+        );
+        rope.rotation.z = Math.PI / 2;
+        rope.position.y = 1.05;
+        rope.castShadow = true;
+        rig.add(rope);
+
+        const flag = new THREE.Mesh(
+          new THREE.ConeGeometry(0.22, 0.55, 4),
+          new THREE.MeshBasicMaterial({{ color: 0xef4444 }})
+        );
+        flag.position.set(0, 0.72, 0);
+        flag.rotation.z = Math.PI;
+        rig.add(flag);
+
+        const knot = new THREE.Mesh(
+          new THREE.SphereGeometry(0.13, 16, 16),
+          new THREE.MeshBasicMaterial({{ color: 0xffffff }})
+        );
+        knot.position.set(0, 1.05, 0);
+        rig.add(knot);
+
+        // 5. Articulated 3D Players
+        function build3DPlayer(xOffset, mainColor, headColor, dir) {{
+          const root = new THREE.Group();
+          root.position.set(xOffset, 0, 0);
+
+          const bodyMat = new THREE.MeshStandardMaterial({{ color: mainColor, roughness: 0.4 }});
+          const headMat = new THREE.MeshStandardMaterial({{ color: headColor, roughness: 0.3 }});
 
           // Torso
-          const hipX = x;
-          const hipY = baseY - 36;
-          const shoulderX = x + leanX;
-          const shoulderY = baseY - 74;
-          ctx.beginPath();
-          ctx.moveTo(shoulderX, shoulderY);
-          ctx.lineTo(hipX, hipY);
-          ctx.stroke();
+          const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.18, 0.95, 12), bodyMat);
+          torso.position.y = 1.05;
+          torso.castShadow = true;
+          root.add(torso);
 
-          // Arms gripping rope
-          const ropeY = baseY - 50;
-          const handX = x - dir * 18 + pullPulse * 0.5;
-          ctx.beginPath();
-          ctx.moveTo(shoulderX, shoulderY + 10);
-          ctx.lineTo(handX, ropeY);
-          ctx.stroke();
+          // Head
+          const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 16), headMat);
+          head.position.y = 1.78;
+          head.castShadow = true;
+          root.add(head);
+
+          // Arms reaching toward rope
+          const armGeo = new THREE.CylinderGeometry(0.06, 0.06, 0.65, 8);
+          const leftArm = new THREE.Mesh(armGeo, bodyMat);
+          leftArm.position.set(-dir * 0.25, 1.18, 0.18);
+          leftArm.rotation.z = -dir * 1.15;
+          root.add(leftArm);
+
+          const rightArm = new THREE.Mesh(armGeo, bodyMat);
+          rightArm.position.set(-dir * 0.25, 1.18, -0.18);
+          rightArm.rotation.z = -dir * 1.15;
+          root.add(rightArm);
 
           // Bracing Legs
-          ctx.beginPath();
-          ctx.moveTo(hipX, hipY);
-          ctx.lineTo(hipX - dir * 14 + legStride, baseY);
-          ctx.moveTo(hipX, hipY);
-          ctx.lineTo(hipX + dir * 14 - legStride, baseY);
-          ctx.stroke();
+          const legGeo = new THREE.CylinderGeometry(0.07, 0.06, 0.65, 8);
+          const frontLeg = new THREE.Mesh(legGeo, bodyMat);
+          frontLeg.position.set(-dir * 0.16, 0.32, 0.12);
+          frontLeg.rotation.z = -dir * 0.32;
+          root.add(frontLeg);
 
-          ctx.restore();
+          const backLeg = new THREE.Mesh(legGeo, bodyMat);
+          backLeg.position.set(dir * 0.18, 0.32, -0.12);
+          backLeg.rotation.z = dir * 0.35;
+          root.add(backLeg);
+
+          rig.add(root);
+          return root;
         }}
 
-        function render() {{
+        // Team Alpha (Blue Left: dir = -1), Team Omega (Amber Right: dir = +1)
+        const teamAPlayers = [-2.0, -3.2, -4.4].map(x => build3DPlayer(x, 0x38bdf8, 0x0ea5e9, -1));
+        const teamBPlayers = [2.0, 3.2, 4.4].map(x => build3DPlayer(x, 0xfbbf24, 0xf59e0b, 1));
+
+        // 6. 60 FPS Animation Loop
+        let currentX = targetX * 0.7;
+        let velX = 0;
+        let tick = 0;
+        let fallProgress = 0.0;
+
+        function animate() {{
+          requestAnimationFrame(animate);
           tick += 0.14;
 
-          const force = (targetShift - currentShift) * 0.08;
-          velocity = (velocity + force) * 0.78;
-          currentShift += velocity;
+          if (teamAWins || teamBWins) {{
+            fallProgress = Math.min(1.0, fallProgress + 0.05);
+          }}
 
-          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          // Spring physics toward targetX
+          const force = (targetX - currentX) * 0.09;
+          velX = (velX + force) * 0.78;
+          currentX += velX;
+          rig.position.x = currentX;
 
-          // Ground line
-          ctx.strokeStyle = "#334155";
-          ctx.lineWidth = 4;
-          ctx.beginPath();
-          ctx.moveTo(40, 178);
-          ctx.lineTo(860, 178);
-          ctx.stroke();
+          // Rope drops to ground when a team falls
+          const ropeDrop = fallProgress * 0.88;
+          const tensionVib = fallProgress > 0 ? 0 : Math.sin(tick * 3.5) * 0.02;
+          rope.position.y = 1.05 - ropeDrop + tensionVib;
+          knot.position.y = rope.position.y;
+          flag.position.y = rope.position.y - 0.33;
 
-          // Center Victory Line
-          ctx.save();
-          ctx.strokeStyle = "#ef4444";
-          ctx.lineWidth = 3;
-          ctx.setLineDash([8, 6]);
-          ctx.beginPath();
-          ctx.moveTo(450, 36);
-          ctx.lineTo(450, 188);
-          ctx.stroke();
-          ctx.restore();
-
-          // Labels
-          ctx.font = "bold 13px sans-serif";
-          ctx.textAlign = "center";
-          ctx.fillStyle = "#f87171";
-          ctx.fillText(`VICTORY LINE (${{ropePosVal}} / ±${{winThreshVal}})`, 450, 24);
-
-          ctx.font = "bold 16px sans-serif";
-          ctx.fillStyle = "#38bdf8";
-          ctx.fillText(teamAName, 140, 30);
-
-          ctx.fillStyle = "#fbbf24";
-          ctx.fillText(teamBName, 760, 30);
-
-          const ropeY = 128 + Math.sin(tick * 3.5) * 1.3;
-          const knotX = 450 + currentShift;
-
-          // Rope
-          ctx.strokeStyle = "#d97706";
-          ctx.lineWidth = 7;
-          ctx.lineCap = "round";
-          ctx.beginPath();
-          ctx.moveTo(knotX - 300, ropeY);
-          ctx.lineTo(knotX + 300, ropeY);
-          ctx.stroke();
-
-          // Center Flag & Knot
-          ctx.fillStyle = "#ef4444";
-          ctx.beginPath();
-          ctx.moveTo(knotX, ropeY);
-          ctx.lineTo(knotX - 10, ropeY + 28);
-          ctx.lineTo(knotX + 10, ropeY + 28);
-          ctx.closePath();
-          ctx.fill();
-
-          ctx.fillStyle = "#ffffff";
-          ctx.strokeStyle = "#ef4444";
-          ctx.lineWidth = 3;
-          ctx.beginPath();
-          ctx.arc(knotX, ropeY, 7, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-
-          // Team Alpha (Blue Left)
-          [-240, -175, -110].forEach((offset, idx) => {{
-            drawPlayer(knotX + offset, 176, "#38bdf8", "#0ea5e9", -1, tick + idx * 0.9);
-          }});
-
-          // Team Omega (Amber Right)
-          [110, 175, 240].forEach((offset, idx) => {{
-            drawPlayer(knotX + offset, 176, "#fbbf24", "#f59e0b", 1, tick + idx * 0.9 + 0.5);
-          }});
-
-          // Dust Particles
-          particles.forEach(p => {{
-            p.x += p.vx;
-            p.y += p.vy;
-            p.alpha -= 0.012;
-            if (p.alpha <= 0) {{
-              p.x = knotX + (Math.random() - 0.5) * 440;
-              p.y = 175;
-              p.alpha = 0.65;
+          // Animate Team Alpha
+          teamAPlayers.forEach((p, idx) => {{
+            if (teamBWins) {{
+              // Fall forward onto the turf!
+              p.rotation.z = -(Math.PI / 2.05) * fallProgress;
+              p.position.y = 0.18 * fallProgress;
+            }} else if (teamAWins) {{
+              // Victory jump!
+              p.rotation.z = 0;
+              p.position.y = Math.abs(Math.sin(tick * 1.5 + idx)) * 0.45;
+            }} else {{
+              // Pulling lean + pulse
+              p.rotation.z = -0.26 - Math.sin(tick + idx * 0.8) * 0.06;
             }}
-            ctx.fillStyle = `rgba(148, 163, 184, ${{p.alpha}})`;
-            ctx.beginPath();
-            ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-            ctx.fill();
           }});
 
-          requestAnimationFrame(render);
+          // Animate Team Omega
+          teamBPlayers.forEach((p, idx) => {{
+            if (teamAWins) {{
+              // Fall forward onto the turf!
+              p.rotation.z = (Math.PI / 2.05) * fallProgress;
+              p.position.y = 0.18 * fallProgress;
+            }} else if (teamBWins) {{
+              // Victory jump!
+              p.rotation.z = 0;
+              p.position.y = Math.abs(Math.sin(tick * 1.5 + idx)) * 0.45;
+            }} else {{
+              // Pulling lean + pulse
+              p.rotation.z = 0.26 + Math.sin(tick + idx * 0.8 + 0.5) * 0.06;
+            }}
+          }});
+
+          renderer.render(scene, camera);
         }}
 
-        render();
+        animate();
+
+        window.addEventListener("resize", () => {{
+          const newW = container.clientWidth || 900;
+          camera.aspect = newW / height;
+          camera.updateProjectionMatrix();
+          renderer.setSize(newW, height);
+        }});
       </script>
     </body>
     </html>
     """
-    components.html(html_code, height=225)
+    components.html(html_code, height=232)
 
 
 def render_footer() -> None:
