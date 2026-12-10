@@ -1,3 +1,4 @@
+import re
 import streamlit as st
 import streamlit.components.v1 as components
 
@@ -135,8 +136,26 @@ def render_arena_svg(
     clamped_pos = max(-safe_threshold, min(safe_threshold, rope_pos))
     target_x = (clamped_pos / safe_threshold) * 165.0
 
-    team_a_wins = "true" if clamped_pos <= -safe_threshold else "false"
-    team_b_wins = "true" if clamped_pos >= safe_threshold else "false"
+    # Parse scores from team labels e.g. "TEAM A (3/5)" to detect early insurmountable wins
+    match_a = re.search(r"\((\d+)/(\d+)\)", team_a_name)
+    match_b = re.search(r"\((\d+)/(\d+)\)", team_b_name)
+
+    a_wins = clamped_pos <= -safe_threshold
+    b_wins = clamped_pos >= safe_threshold
+
+    if match_a and match_b:
+        score_a, total_q = int(match_a.group(1)), int(match_a.group(2))
+        score_b = int(match_b.group(1))
+        majority = (total_q // 2) + 1
+        if score_a >= majority and score_a > score_b:
+            a_wins = True
+            target_x = -165.0
+        elif score_b >= majority and score_b > score_a:
+            b_wins = True
+            target_x = 165.0
+
+    team_a_wins = "true" if a_wins else "false"
+    team_b_wins = "true" if b_wins else "false"
 
     html_code = f"""
     <!DOCTYPE html>
@@ -184,7 +203,6 @@ def render_arena_svg(
         const teamAWins = {team_a_wins};
         const teamBWins = {team_b_wins};
 
-        // 3D Camera & Perspective Projection Engine (Zero External Libraries)
         const FOV = 520;
         const CAM_Y = 125;
         const CAM_Z = 420;
@@ -205,7 +223,6 @@ def render_arena_svg(
         let tick = 0;
         let fallProgress = 0.0;
 
-        // Confetti pool for winner celebration
         const confetti = Array.from({{ length: 35 }}, () => ({{
           x: (Math.random() - 0.5) * 500,
           y: 120 + Math.random() * 90,
@@ -239,9 +256,7 @@ def render_arena_svg(
           ctx.arc(p.sx, p.sy, r, 0, Math.PI * 2);
           ctx.fill();
         }}
-
         function draw3DPlayer(x, z, mainColor, lightColor, dir, phase, isFallen, isWinner) {{
-          // Ground shadow ellipse
           const shadowP = project3D(x + (isFallen ? -dir * 28 * fallProgress : 0), 0, z);
           ctx.fillStyle = "rgba(2, 6, 23, 0.55)";
           ctx.beginPath();
@@ -253,7 +268,6 @@ def render_arena_svg(
           ctx.fill();
 
           if (isFallen) {{
-            // Rotated flat onto the 3D field toward center (-dir)
             const angle = -dir * (Math.PI / 2.08) * fallProgress;
             const slideX = x - dir * 24 * fallProgress;
             const cosA = Math.cos(angle);
@@ -282,7 +296,6 @@ def render_arena_svg(
           }}
 
           if (isWinner) {{
-            // Jumping 3D celebration
             const jumpY = Math.abs(Math.sin(phase * 1.4)) * 22;
             const wave = Math.sin(phase * 2.0) * 6;
             draw3DLine(x, 34 + jumpY, z, x - 12, jumpY, z - 6, mainColor, 6);
@@ -294,7 +307,6 @@ def render_arena_svg(
             return;
           }}
 
-          // Active 3D Pulling Stance
           const pullPulse = Math.sin(phase) * 4;
           const leanX = dir * 16 + dir * pullPulse * 0.4;
           const stride = Math.cos(phase) * 7;
@@ -303,15 +315,11 @@ def render_arena_svg(
           const shldrX = x + leanX, shldrY = 74;
           const handX = x - dir * 18 + pullPulse * 0.5, ropeY = 52;
 
-          // Back leg & Front leg with Z-depth separation
           draw3DLine(hipX, hipY, z, hipX + dir * 15 - stride, 0, z - 7, mainColor, 6);
           draw3DLine(hipX, hipY, z, hipX - dir * 15 + stride, 0, z + 7, mainColor, 6);
-          // 3D Torso
           draw3DLine(hipX, hipY, z, shldrX, shldrY, z, mainColor, 8.5);
-          // Two 3D Arms gripping the rope
           draw3DLine(shldrX, shldrY - 6, z - 6, handX, ropeY, 0, lightColor, 5);
           draw3DLine(shldrX, shldrY - 6, z + 6, handX, ropeY, 0, lightColor, 5);
-          // 3D Shaded Head
           draw3DSphere(x + leanX * 1.2, 89 + Math.abs(pullPulse) * 0.3, z, 12, mainColor, lightColor);
         }}
 
@@ -346,7 +354,6 @@ def render_arena_svg(
           ctx.closePath();
           ctx.fill();
 
-          // 3D Perspective Grid Lines on Turf
           for (let gx = -360; gx <= 360; gx += 90) {{
             draw3DLine(gx, 0, -90, gx, 0, 110, "rgba(51, 65, 85, 0.45)", 1.5);
           }}
@@ -376,7 +383,7 @@ def render_arena_svg(
           ctx.fillStyle = "#fbbf24";
           ctx.fillText(teamBName, 760, 28);
 
-          // 4. 3D Rope & Center Flag (drops onto turf when losers fall)
+          // 4. 3D Rope & Center Flag
           const ropeY = 52 - fallProgress * 46 + (fallProgress > 0 ? 0 : Math.sin(tick * 3.5) * 1.4);
           const knotX = currentX;
 
