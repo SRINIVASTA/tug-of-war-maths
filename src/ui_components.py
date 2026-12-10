@@ -399,17 +399,20 @@ def render_arena_svg(
           draw3DSphere(knotX, ropeY, 0, 6.5, "#ef4444", "#ffffff");
 
           // 5. Render 3D Players sorted back-to-front (Z-order)
+          // Keep all 3 winners well inside the frame when celebrating
+          const winPullA = teamAWins ? 55 : 0;
+          const winPullB = teamBWins ? -55 : 0;
+
           const roster = [
-            {{ x: knotX - 235, z: 14,  c1: "#0284c7", c2: "#38bdf8", dir: -1, ph: tick,       fall: teamBWins, win: teamAWins }},
-            {{ x: knotX - 170, z: -10, c1: "#0284c7", c2: "#7dd3fc", dir: -1, ph: tick + 0.9, fall: teamBWins, win: teamAWins }},
-            {{ x: knotX - 105, z: 12,  c1: "#0284c7", c2: "#38bdf8", dir: -1, ph: tick + 1.8, fall: teamBWins, win: teamAWins }},
-            {{ x: knotX + 105, z: -10, c1: "#d97706", c2: "#fde047", dir: 1,  ph: tick + 0.5, fall: teamAWins, win: teamBWins }},
-            {{ x: knotX + 170, z: 14,  c1: "#d97706", c2: "#fbbf24", dir: 1,  ph: tick + 1.4, fall: teamAWins, win: teamBWins }},
-            {{ x: knotX + 235, z: -8,  c1: "#d97706", c2: "#fde047", dir: 1,  ph: tick + 2.3, fall: teamAWins, win: teamBWins }},
+            {{ x: knotX - 195 + winPullA, z: 14,  c1: "#0284c7", c2: "#38bdf8", dir: -1, ph: tick,       fall: teamBWins, win: teamAWins }},
+            {{ x: knotX - 140 + winPullA, z: -10, c1: "#0284c7", c2: "#7dd3fc", dir: -1, ph: tick + 0.9, fall: teamBWins, win: teamAWins }},
+            {{ x: knotX - 85  + winPullA, z: 12,  c1: "#0284c7", c2: "#38bdf8", dir: -1, ph: tick + 1.8, fall: teamBWins, win: teamAWins }},
+            {{ x: knotX + 85  + winPullB, z: -10, c1: "#d97706", c2: "#fde047", dir: 1,  ph: tick + 0.5, fall: teamAWins, win: teamBWins }},
+            {{ x: knotX + 140 + winPullB, z: 14,  c1: "#d97706", c2: "#fbbf24", dir: 1,  ph: tick + 1.4, fall: teamAWins, win: teamBWins }},
+            {{ x: knotX + 195 + winPullB, z: -8,  c1: "#d97706", c2: "#fde047", dir: 1,  ph: tick + 2.3, fall: teamAWins, win: teamBWins }},
           ];
           roster.sort((a, b) => b.z - a.z);
           roster.forEach(p => draw3DPlayer(p.x, p.z, p.c1, p.c2, p.dir, p.ph, p.fall, p.win));
-
           // 6. 3D Victory Confetti
           if (teamAWins || teamBWins) {{
             confetti.forEach(c => {{
