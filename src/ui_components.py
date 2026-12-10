@@ -437,8 +437,32 @@ def render_arena_svg(
 
 
 def render_footer() -> None:
-    """Renders the fixed bottom branding bar."""
-    st.markdown(
-        '<div class="brand-footer">🪢 <b>Tug-of-War Maths, Engineering &amp; IQ Arena</b> • Built by <b>Tanakala AI Solutions</b></div>',
-        unsafe_allow_html=True,
-    )
+    """Renders the fixed bottom branding bar with author and contact links."""
+    footer_html = """
+    <style>
+        .brand-footer a {
+            color: #38bdf8;
+            text-decoration: none;
+            font-weight: 600;
+            margin: 0 4px;
+        }
+        .brand-footer a:hover {
+            text-decoration: underline;
+            color: #7dd3fc;
+        }
+        .footer-separator {
+            color: #475569;
+            margin: 0 6px;
+        }
+    </style>
+    <div class="brand-footer">
+        <span>🪢 <strong>Tug-of-War Maths &amp; Engineering Arena</strong> • Built by <strong>T A Srinivas (Srinivasta)</strong> • Tanakala AI Solutions</span>
+        <span class="footer-separator">|</span>
+        <a href="https://www.linkedin.com/in/srinivas-t-a-557637119/" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+        <span class="footer-separator">•</span>
+        <a href="https://srinivasta.github.io" target="_blank" rel="noopener noreferrer">Website</a>
+        <span class="footer-separator">•</span>
+        <a href="mailto:tasrinivass@gmail.com">Email</a>
+    </div>
+    """
+    st.markdown(footer_html, unsafe_allow_html=True)
