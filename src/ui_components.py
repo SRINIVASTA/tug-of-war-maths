@@ -1,6 +1,5 @@
 import re
 import streamlit as st
-import streamlit.components.v1 as components
 
 
 def inject_kiosk_css() -> None:
@@ -434,7 +433,7 @@ def render_arena_svg(
     </body>
     </html>
     """
-    components.html(html_code, height=225)
+    st.iframe(html_code, height=235)
 
 
 def render_footer() -> None:
