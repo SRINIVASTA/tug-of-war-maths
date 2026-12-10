@@ -130,10 +130,10 @@ def render_arena_svg(
     team_a_name: str = "TEAM ALPHA",
     team_b_name: str = "TEAM OMEGA",
 ) -> None:
-    """Renders an interactive 3D WebGL (Three.js) tug-of-war arena with falling losers."""
+    """Renders a zero-CDN 3D perspective Tug-of-War stadium arena with falling losers."""
     safe_threshold = max(1, win_threshold)
     clamped_pos = max(-safe_threshold, min(safe_threshold, rope_pos))
-    target_x = (clamped_pos / safe_threshold) * 4.2
+    target_x = (clamped_pos / safe_threshold) * 165.0
 
     team_a_wins = "true" if clamped_pos <= -safe_threshold else "false"
     team_b_wins = "true" if clamped_pos >= safe_threshold else "false"
@@ -150,242 +150,284 @@ def render_arena_svg(
           overflow: hidden;
         }}
         .arena-wrapper {{
-          position: relative;
           width: 100%;
-          height: 225px;
           max-width: 1200px;
           margin: 0 auto;
           background: #0f172a;
           border: 1px solid #1e293b;
           border-radius: 14px;
-          overflow: hidden;
           box-sizing: border-box;
+          padding: 4px;
         }}
-        .hud-bar {{
-          position: absolute;
-          top: 8px;
-          left: 0;
+        canvas {{
           width: 100%;
-          display: flex;
-          justify-content: space-between;
-          padding: 0 18px;
-          box-sizing: border-box;
-          font-family: system-ui, -apple-system, sans-serif;
-          font-weight: 800;
-          font-size: 13px;
-          pointer-events: none;
-          z-index: 10;
+          height: 225px;
+          display: block;
+          border-radius: 10px;
         }}
-        .team-a-label {{ color: #38bdf8; text-shadow: 0 2px 6px rgba(0,0,0,0.8); }}
-        .center-label {{ color: #f87171; text-shadow: 0 2px 6px rgba(0,0,0,0.8); }}
-        .team-b-label {{ color: #fbbf24; text-shadow: 0 2px 6px rgba(0,0,0,0.8); }}
       </style>
-      <script src="https://jsdelivr.net"></script>
     </head>
     <body>
-      <div class="arena-wrapper" id="container">
-        <div class="hud-bar">
-          <span class="team-a-label">{team_a_name}</span>
-          <span class="center-label" id="statusHud">VICTORY LINE ({rope_pos} / ±{safe_threshold})</span>
-          <span class="team-b-label">{team_b_name}</span>
-        </div>
+      <div class="arena-wrapper">
+        <canvas id="arena3D" width="900" height="225"></canvas>
       </div>
 
       <script>
-        window.addEventListener("load", function() {{
-          const container = document.getElementById("container");
-          const statusHud = document.getElementById("statusHud");
-          const targetX = {target_x};
-          const teamAWins = {team_a_wins};
-          const teamBWins = {team_b_wins};
-          const teamAName = {repr(team_a_name)};
-          const teamBName = {repr(team_b_name)};
+        const canvas = document.getElementById("arena3D");
+        const ctx = canvas.getContext("2d");
 
-          if (teamAWins) statusHud.textContent = "🏆 " + teamAName + " WINS!";
-          if (teamBWins) statusHud.textContent = "🏆 " + teamBName + " WINS!";
+        const targetX = {target_x};
+        const teamAName = {repr(team_a_name)};
+        const teamBName = {repr(team_b_name)};
+        const ropePosVal = {rope_pos};
+        const winThreshVal = {safe_threshold};
+        const teamAWins = {team_a_wins};
+        const teamBWins = {team_b_wins};
 
-          if (typeof THREE === "undefined") {{
-            statusHud.textContent = "⚠️ 3D Library blocked by network — switch to 2D Canvas";
+        // 3D Camera & Perspective Projection Engine (Zero External Libraries)
+        const FOV = 520;
+        const CAM_Y = 125;
+        const CAM_Z = 420;
+        const HORIZON_Y = 95;
+
+        function project3D(x, y, z) {{
+          const dz = CAM_Z + z;
+          const scale = FOV / Math.max(80, dz);
+          return {{
+            sx: 450 + x * scale,
+            sy: HORIZON_Y + (CAM_Y - y) * scale,
+            scale: scale
+          }};
+        }}
+
+        let currentX = targetX * 0.7;
+        let velX = 0;
+        let tick = 0;
+        let fallProgress = 0.0;
+
+        // Confetti pool for winner celebration
+        const confetti = Array.from({{ length: 35 }}, () => ({{
+          x: (Math.random() - 0.5) * 500,
+          y: 120 + Math.random() * 90,
+          z: (Math.random() - 0.5) * 80,
+          vy: -(Math.random() * 1.4 + 0.6),
+          vx: (Math.random() - 0.5) * 1.2,
+          color: ["#38bdf8", "#fbbf24", "#22c55e", "#f43f5e", "#a855f7"][Math.floor(Math.random() * 5)],
+          size: Math.random() * 4 + 3
+        }}));
+
+        function draw3DLine(x1, y1, z1, x2, y2, z2, color, width) {{
+          const p1 = project3D(x1, y1, z1);
+          const p2 = project3D(x2, y2, z2);
+          ctx.strokeStyle = color;
+          ctx.lineWidth = width * ((p1.scale + p2.scale) * 0.5);
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(p1.sx, p1.sy);
+          ctx.lineTo(p2.sx, p2.sy);
+          ctx.stroke();
+        }}
+
+        function draw3DSphere(x, y, z, radius, baseColor, highlightColor) {{
+          const p = project3D(x, y, z);
+          const r = radius * p.scale;
+          const grad = ctx.createRadialGradient(p.sx - r * 0.3, p.sy - r * 0.3, r * 0.1, p.sx, p.sy, r);
+          grad.addColorStop(0, highlightColor);
+          grad.addColorStop(1, baseColor);
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(p.sx, p.sy, r, 0, Math.PI * 2);
+          ctx.fill();
+        }}
+
+        function draw3DPlayer(x, z, mainColor, lightColor, dir, phase, isFallen, isWinner) {{
+          // Ground shadow ellipse
+          const shadowP = project3D(x + (isFallen ? -dir * 28 * fallProgress : 0), 0, z);
+          ctx.fillStyle = "rgba(2, 6, 23, 0.55)";
+          ctx.beginPath();
+          ctx.ellipse(
+            shadowP.sx, shadowP.sy,
+            (isFallen ? 36 : 18) * shadowP.scale,
+            6 * shadowP.scale, 0, 0, Math.PI * 2
+          );
+          ctx.fill();
+
+          if (isFallen) {{
+            // Rotated flat onto the 3D field toward center (-dir)
+            const angle = -dir * (Math.PI / 2.08) * fallProgress;
+            const slideX = x - dir * 24 * fallProgress;
+            const cosA = Math.cos(angle);
+            const sinA = Math.sin(angle);
+
+            function rotPt(lx, ly) {{
+              return {{
+                rx: slideX + (lx * cosA - ly * sinA),
+                ry: 6 + (lx * sinA + ly * cosA)
+              }};
+            }}
+
+            const hip = rotPt(0, 32);
+            const shldr = rotPt(0, 72);
+            const head = rotPt(0, 88);
+            const hand1 = rotPt(-dir * 18, 64);
+            const foot1 = rotPt(-10, 0);
+            const foot2 = rotPt(12, 0);
+
+            draw3DLine(hip.rx, hip.ry, z, foot1.rx, foot1.ry, z - 6, mainColor, 6);
+            draw3DLine(hip.rx, hip.ry, z, foot2.rx, foot2.ry, z + 6, mainColor, 6);
+            draw3DLine(hip.rx, hip.ry, z, shldr.rx, shldr.ry, z, mainColor, 8);
+            draw3DLine(shldr.rx, shldr.ry, z, hand1.rx, hand1.ry, z + 8, lightColor, 5);
+            draw3DSphere(head.rx, head.ry, z, 12, mainColor, lightColor);
             return;
           }}
 
-          const width = container.getBoundingClientRect().width || window.innerWidth || 900;
-          const height = 225;
-
-          const scene = new THREE.Scene();
-          scene.background = new THREE.Color(0x0f172a);
-          scene.fog = new THREE.Fog(0x0f172a, 14, 38);
-
-          const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 100);
-          camera.position.set(0, 4.6, 12.2);
-          camera.lookAt(0, 1.0, 0);
-
-          const renderer = new THREE.WebGLRenderer({{ antialias: true }});
-          renderer.setSize(width, height);
-          renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-          container.appendChild(renderer.domElement);
-
-          const hemiLight = new THREE.HemisphereLight(0xe2e8f0, 0x1e293b, 1.1);
-          scene.add(hemiLight);
-
-          const dirLight = new THREE.DirectionalLight(0xffffff, 1.1);
-          dirLight.position.set(5, 11, 7);
-          scene.add(dirLight);
-
-          const turf = new THREE.Mesh(
-            new THREE.BoxGeometry(28, 0.4, 8),
-            new THREE.MeshStandardMaterial({{ color: 0x1e293b, roughness: 0.9 }})
-          );
-          turf.position.y = -0.2;
-          scene.add(turf);
-
-          function addMarkerLine(xPos, hexColor) {{
-            const line = new THREE.Mesh(
-              new THREE.BoxGeometry(0.1, 0.03, 5.2),
-              new THREE.MeshBasicMaterial({{ color: hexColor }})
-            );
-            line.position.set(xPos, 0.015, 0);
-            scene.add(line);
-          }}
-          addMarkerLine(-4.2, 0x38bdf8);
-          addMarkerLine(0.0, 0xef4444);
-          addMarkerLine(4.2, 0xfbbf24);
-
-          const rig = new THREE.Group();
-          scene.add(rig);
-
-          const rope = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.065, 0.065, 11.5, 12),
-            new THREE.MeshStandardMaterial({{ color: 0xd97706, roughness: 0.6 }})
-          );
-          rope.rotation.z = Math.PI / 2;
-          rope.position.y = 1.05;
-          rig.add(rope);
-
-          const flag = new THREE.Mesh(
-            new THREE.ConeGeometry(0.22, 0.55, 4),
-            new THREE.MeshBasicMaterial({{ color: 0xef4444 }})
-          );
-          flag.position.set(0, 0.72, 0);
-          flag.rotation.z = Math.PI;
-          rig.add(flag);
-
-          const knot = new THREE.Mesh(
-            new THREE.SphereGeometry(0.13, 16, 16),
-            new THREE.MeshBasicMaterial({{ color: 0xffffff }})
-          );
-          knot.position.set(0, 1.05, 0);
-          rig.add(knot);
-
-          function build3DPlayer(xOffset, mainColor, headColor, dir) {{
-            const root = new THREE.Group();
-            root.position.set(xOffset, 0, 0);
-
-            const bodyMat = new THREE.MeshStandardMaterial({{ color: mainColor, roughness: 0.4 }});
-            const headMat = new THREE.MeshStandardMaterial({{ color: headColor, roughness: 0.3 }});
-
-            const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.18, 0.95, 12), bodyMat);
-            torso.position.y = 1.05;
-            root.add(torso);
-
-            const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 16, 16), headMat);
-            head.position.y = 1.78;
-            root.add(head);
-
-            const armGeo = new THREE.CylinderGeometry(0.06, 0.06, 0.65, 8);
-            const leftArm = new THREE.Mesh(armGeo, bodyMat);
-            leftArm.position.set(-dir * 0.25, 1.18, 0.18);
-            leftArm.rotation.z = -dir * 1.15;
-            root.add(leftArm);
-
-            const rightArm = new THREE.Mesh(armGeo, bodyMat);
-            rightArm.position.set(-dir * 0.25, 1.18, -0.18);
-            rightArm.rotation.z = -dir * 1.15;
-            root.add(rightArm);
-
-            const legGeo = new THREE.CylinderGeometry(0.07, 0.06, 0.65, 8);
-            const frontLeg = new THREE.Mesh(legGeo, bodyMat);
-            frontLeg.position.set(-dir * 0.16, 0.32, 0.12);
-            frontLeg.rotation.z = -dir * 0.32;
-            root.add(frontLeg);
-
-            const backLeg = new THREE.Mesh(legGeo, bodyMat);
-            backLeg.position.set(dir * 0.18, 0.32, -0.12);
-            backLeg.rotation.z = dir * 0.35;
-            root.add(backLeg);
-
-            rig.add(root);
-            return root;
+          if (isWinner) {{
+            // Jumping 3D celebration
+            const jumpY = Math.abs(Math.sin(phase * 1.4)) * 22;
+            const wave = Math.sin(phase * 2.0) * 6;
+            draw3DLine(x, 34 + jumpY, z, x - 12, jumpY, z - 6, mainColor, 6);
+            draw3DLine(x, 34 + jumpY, z, x + 12, jumpY, z + 6, mainColor, 6);
+            draw3DLine(x, 34 + jumpY, z, x, 74 + jumpY, z, mainColor, 8);
+            draw3DLine(x, 66 + jumpY, z, x - 18, 94 + jumpY + wave, z + 8, lightColor, 5);
+            draw3DLine(x, 66 + jumpY, z, x + 18, 94 + jumpY - wave, z - 8, lightColor, 5);
+            draw3DSphere(x, 90 + jumpY, z, 12, mainColor, lightColor);
+            return;
           }}
 
-          const teamAPlayers = [-2.0, -3.2, -4.4].map(x => build3DPlayer(x, 0x38bdf8, 0x0ea5e9, -1));
-          const teamBPlayers = [2.0, 3.2, 4.4].map(x => build3DPlayer(x, 0xfbbf24, 0xf59e0b, 1));
+          // Active 3D Pulling Stance
+          const pullPulse = Math.sin(phase) * 4;
+          const leanX = dir * 16 + dir * pullPulse * 0.4;
+          const stride = Math.cos(phase) * 7;
 
-          let currentX = targetX * 0.7;
-          let velX = 0;
-          let tick = 0;
-          let fallProgress = 0.0;
+          const hipX = x, hipY = 34;
+          const shldrX = x + leanX, shldrY = 74;
+          const handX = x - dir * 18 + pullPulse * 0.5, ropeY = 52;
 
-          function animate() {{
-            requestAnimationFrame(animate);
-            tick += 0.14;
+          // Back leg & Front leg with Z-depth separation
+          draw3DLine(hipX, hipY, z, hipX + dir * 15 - stride, 0, z - 7, mainColor, 6);
+          draw3DLine(hipX, hipY, z, hipX - dir * 15 + stride, 0, z + 7, mainColor, 6);
+          // 3D Torso
+          draw3DLine(hipX, hipY, z, shldrX, shldrY, z, mainColor, 8.5);
+          // Two 3D Arms gripping the rope
+          draw3DLine(shldrX, shldrY - 6, z - 6, handX, ropeY, 0, lightColor, 5);
+          draw3DLine(shldrX, shldrY - 6, z + 6, handX, ropeY, 0, lightColor, 5);
+          // 3D Shaded Head
+          draw3DSphere(x + leanX * 1.2, 89 + Math.abs(pullPulse) * 0.3, z, 12, mainColor, lightColor);
+        }}
 
-            if (teamAWins || teamBWins) {{
-              fallProgress = Math.min(1.0, fallProgress + 0.05);
-            }}
+        function render() {{
+          tick += 0.14;
 
-            const force = (targetX - currentX) * 0.09;
-            velX = (velX + force) * 0.78;
-            currentX += velX;
-            rig.position.x = currentX;
+          if (teamAWins || teamBWins) {{
+            fallProgress = Math.min(1.0, fallProgress + 0.055);
+          }}
 
-            const ropeDrop = fallProgress * 0.88;
-            const tensionVib = fallProgress > 0 ? 0 : Math.sin(tick * 3.5) * 0.02;
-            rope.position.y = 1.05 - ropeDrop + tensionVib;
-            knot.position.y = rope.position.y;
-            flag.position.y = rope.position.y - 0.33;
+          const force = (targetX - currentX) * 0.085;
+          velX = (velX + force) * 0.78;
+          currentX += velX;
 
-            teamAPlayers.forEach((p, idx) => {{
-              if (teamBWins) {{
-                p.rotation.z = -(Math.PI / 2.05) * fallProgress;
-                p.position.y = 0.18 * fallProgress;
-              }} else if (teamAWins) {{
-                p.rotation.z = 0;
-                p.position.y = Math.abs(Math.sin(tick * 1.5 + idx)) * 0.45;
-              }} else {{
-                p.rotation.z = -0.26 - Math.sin(tick + idx * 0.8) * 0.06;
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+          // 1. 3D Stadium Turf Trapezoid
+          const fl = project3D(-430, 0, -95);
+          const fr = project3D(430, 0, -95);
+          const bl = project3D(-430, 0, 120);
+          const br = project3D(430, 0, 120);
+
+          const turfGrad = ctx.createLinearGradient(0, bl.sy, 0, fl.sy);
+          turfGrad.addColorStop(0, "#0f172a");
+          turfGrad.addColorStop(1, "#1e293b");
+          ctx.fillStyle = turfGrad;
+          ctx.beginPath();
+          ctx.moveTo(bl.sx, bl.sy);
+          ctx.lineTo(br.sx, br.sy);
+          ctx.lineTo(fr.sx, fr.sy);
+          ctx.lineTo(fl.sx, fl.sy);
+          ctx.closePath();
+          ctx.fill();
+
+          // 3D Perspective Grid Lines on Turf
+          for (let gx = -360; gx <= 360; gx += 90) {{
+            draw3DLine(gx, 0, -90, gx, 0, 110, "rgba(51, 65, 85, 0.45)", 1.5);
+          }}
+          draw3DLine(-420, 0, -90, 420, 0, -90, "#334155", 3);
+
+          // 2. 3D Threshold & Center Victory Lines
+          draw3DLine(-165, 0, -85, -165, 0, 95, "#38bdf8", 3);
+          draw3DLine(165, 0, -85, 165, 0, 95, "#fbbf24", 3);
+
+          ctx.save();
+          ctx.setLineDash([7, 5]);
+          draw3DLine(0, 0, -88, 0, 0, 100, "#ef4444", 3.5);
+          ctx.restore();
+
+          // 3. HUD Header
+          ctx.font = "bold 13px sans-serif";
+          ctx.textAlign = "center";
+          ctx.fillStyle = "#f87171";
+          let statusText = `3D ARENA • VICTORY LINE (${{ropePosVal}} / ±${{winThreshVal}})`;
+          if (teamAWins) statusText = `🏆 ${{teamAName}} WINS THE MATCH!`;
+          if (teamBWins) statusText = `🏆 ${{teamBName}} WINS THE MATCH!`;
+          ctx.fillText(statusText, 450, 22);
+
+          ctx.font = "bold 16px sans-serif";
+          ctx.fillStyle = "#38bdf8";
+          ctx.fillText(teamAName, 140, 28);
+          ctx.fillStyle = "#fbbf24";
+          ctx.fillText(teamBName, 760, 28);
+
+          // 4. 3D Rope & Center Flag (drops onto turf when losers fall)
+          const ropeY = 52 - fallProgress * 46 + (fallProgress > 0 ? 0 : Math.sin(tick * 3.5) * 1.4);
+          const knotX = currentX;
+
+          draw3DLine(knotX - 280, ropeY, 0, knotX + 280, ropeY, 0, "#d97706", 7);
+
+          const kp = project3D(knotX, ropeY, 0);
+          ctx.fillStyle = "#ef4444";
+          ctx.beginPath();
+          ctx.moveTo(kp.sx, kp.sy);
+          ctx.lineTo(kp.sx - 10 * kp.scale, kp.sy + 26 * kp.scale);
+          ctx.lineTo(kp.sx + 10 * kp.scale, kp.sy + 26 * kp.scale);
+          ctx.closePath();
+          ctx.fill();
+          draw3DSphere(knotX, ropeY, 0, 6.5, "#ef4444", "#ffffff");
+
+          // 5. Render 3D Players sorted back-to-front (Z-order)
+          const roster = [
+            {{ x: knotX - 235, z: 14,  c1: "#0284c7", c2: "#38bdf8", dir: -1, ph: tick,       fall: teamBWins, win: teamAWins }},
+            {{ x: knotX - 170, z: -10, c1: "#0284c7", c2: "#7dd3fc", dir: -1, ph: tick + 0.9, fall: teamBWins, win: teamAWins }},
+            {{ x: knotX - 105, z: 12,  c1: "#0284c7", c2: "#38bdf8", dir: -1, ph: tick + 1.8, fall: teamBWins, win: teamAWins }},
+            {{ x: knotX + 105, z: -10, c1: "#d97706", c2: "#fde047", dir: 1,  ph: tick + 0.5, fall: teamAWins, win: teamBWins }},
+            {{ x: knotX + 170, z: 14,  c1: "#d97706", c2: "#fbbf24", dir: 1,  ph: tick + 1.4, fall: teamAWins, win: teamBWins }},
+            {{ x: knotX + 235, z: -8,  c1: "#d97706", c2: "#fde047", dir: 1,  ph: tick + 2.3, fall: teamAWins, win: teamBWins }},
+          ];
+          roster.sort((a, b) => b.z - a.z);
+          roster.forEach(p => draw3DPlayer(p.x, p.z, p.c1, p.c2, p.dir, p.ph, p.fall, p.win));
+
+          // 6. 3D Victory Confetti
+          if (teamAWins || teamBWins) {{
+            confetti.forEach(c => {{
+              c.y += c.vy;
+              c.x += c.vx;
+              if (c.y < 0) {{
+                c.y = 140;
+                c.x = (teamAWins ? -160 : 160) + (Math.random() - 0.5) * 220;
               }}
+              const cp = project3D(c.x, c.y, c.z);
+              ctx.fillStyle = c.color;
+              ctx.fillRect(cp.sx, cp.sy, c.size * cp.scale, c.size * 0.6 * cp.scale);
             }});
-
-            teamBPlayers.forEach((p, idx) => {{
-              if (teamAWins) {{
-                p.rotation.z = (Math.PI / 2.05) * fallProgress;
-                p.position.y = 0.18 * fallProgress;
-              }} else if (teamBWins) {{
-                p.rotation.z = 0;
-                p.position.y = Math.abs(Math.sin(tick * 1.5 + idx)) * 0.45;
-              }} else {{
-                p.rotation.z = 0.26 + Math.sin(tick + idx * 0.8 + 0.5) * 0.06;
-              }}
-            }});
-
-            renderer.render(scene, camera);
           }}
 
-          animate();
+          requestAnimationFrame(render);
+        }}
 
-          window.addEventListener("resize", () => {{
-            const newW = container.getBoundingClientRect().width || window.innerWidth || 900;
-            camera.aspect = newW / height;
-            camera.updateProjectionMatrix();
-            renderer.setSize(newW, height);
-          }});
-        }});
+        render();
       </script>
     </body>
     </html>
     """
-    components.html(html_code, height=232)
+    components.html(html_code, height=225)
 
 
 def render_footer() -> None:
