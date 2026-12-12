@@ -3,46 +3,12 @@ import streamlit.components.v1 as components
 
 
 def sync_voice_params(streams: tuple, win_options: tuple) -> None:
-    """Applies voice-requested stream or question-count changes cleanly via query_params."""
-    params = st.query_params
-    changed = False
-
-    if "v_stream" in params:
-        try:
-            idx = int(params["v_stream"])
-            if 0 <= idx < len(streams):
-                st.session_state.stream = streams[idx]
-                changed = True
-        except ValueError:
-            pass
-        del params["v_stream"]
-
-    if "v_limit" in params:
-        try:
-            val = int(params["v_limit"])
-            if val in win_options:
-                st.session_state.win_threshold = val
-                changed = True
-        except ValueError:
-            pass
-        del params["v_limit"]
-
-    if changed:
-        st.session_state.rope_pos = 0
-        st.session_state.team_a_score = 0
-        st.session_state.team_b_score = 0
-        st.session_state.q_count_a = 0
-        st.session_state.q_count_b = 0
-        st.session_state.seen_a = set()
-        st.session_state.seen_b = set()
-        st.session_state.celebrated = False
-        for key in ("prob_a", "prob_b", "start_a", "start_b"):
-            st.session_state.pop(key, None)
-        st.rerun()
+    """Kept for backward compatibility with app.py."""
+    pass
 
 
 def inject_voice_control() -> None:
-    """Injects a floating voice controller for Streams, Questions, Reset, CSV, and Team A/B buttons."""
+    """Injects a floating voice controller that directly operates Streamlit selectboxes & buttons."""
     voice_html = """
     <script>
     (function() {
@@ -128,29 +94,50 @@ def inject_voice_control() -> None:
             return s;
         }
 
-        // Exact index mapping to STREAMS tuple in app.py (0 to 13)
+        // Exact search strings that uniquely match each option in Streamlit's selectboxes
         const streamKeywords = [
-            { keys: ["brain", "iq", "logical", "reasoning"], idx: 0 },
-            { keys: ["class 1", "1st class", "first class"], idx: 1 },
-            { keys: ["class 2", "class 3", "class 4", "class 5", "2 to 5", "2-5"], idx: 2 },
-            { keys: ["class 6", "class 7", "class 8", "6 to 8", "6-8"], idx: 3 },
-            { keys: ["class 9", "class 10", "9 to 10", "9-10"], idx: 4 },
-            { keys: ["mpc"], idx: 5 },
-            { keys: ["bipc", "by pc", "biology"], idx: 6 },
-            { keys: ["mec", "cec", "commerce"], idx: 7 },
-            { keys: ["eapcet", "jee", "entrance"], idx: 8 },
-            { keys: ["gate"], idx: 9 },
-            { keys: ["cse", "it", "computer"], idx: 10 },
-            { keys: ["ece", "eee", "electronics", "electrical"], idx: 11 },
-            { keys: ["mechanical", "mech"], idx: 12 },
-            { keys: ["civil"], idx: 13 }
+            { keys: ["brain", "iq", "logical", "reasoning"], search: "Brain Training" },
+            { keys: ["class 1", "1st class", "first class"], search: "Class 1 (" },
+            { keys: ["class 2", "class 3", "class 4", "class 5", "2 to 5", "2-5"], search: "Class 2-5" },
+            { keys: ["class 6", "class 7", "class 8", "6 to 8", "6-8"], search: "Class 6-8" },
+            { keys: ["class 9", "class 10", "9 to 10", "9-10"], search: "Class 9-10" },
+            { keys: ["mpc"], search: "Inter - MPC" },
+            { keys: ["bipc", "by pc", "biology"], search: "Inter - BiPC" },
+            { keys: ["mec", "cec", "commerce"], search: "Inter - MEC" },
+            { keys: ["eapcet", "jee", "entrance"], search: "Entrance - EAPCET" },
+            { keys: ["gate"], search: "Competitive - GATE" },
+            { keys: ["cse", "it", "computer"], search: "B.Tech - CSE" },
+            { keys: ["ece", "eee", "electronics", "electrical"], search: "B.Tech - ECE" },
+            { keys: ["mechanical", "mech"], search: "B.Tech - Mechanical" },
+            { keys: ["civil"], search: "B.Tech - Civil" }
         ];
 
-        function applyParamAndReload(key, val) {
-            const url = new URL(parentWin.location.href);
-            url.searchParams.set(key, val);
-            if (isListening) url.searchParams.set("v_auto", "1");
-            parentWin.location.href = url.toString();
+        // Opens BaseWeb selectbox via its inner <input>, types the search text, and hits Enter
+        function selectBaseWebDropdown(selectIndex, searchText) {
+            const selects = parentDoc.querySelectorAll('[data-baseweb="select"]');
+            const box = selects[selectIndex];
+            if (!box) return;
+
+            const input = box.querySelector('input');
+            if (input) {
+                input.focus();
+                input.click();
+
+                // Set React-controlled input value natively
+                const nativeSetter = Object.getOwnPropertyDescriptor(parentWin.HTMLInputElement.prototype, 'value').set;
+                nativeSetter.call(input, searchText);
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+
+                setTimeout(() => {
+                    input.dispatchEvent(new KeyboardEvent('keydown', {
+                        key: 'Enter',
+                        code: 'Enter',
+                        keyCode: 13,
+                        which: 13,
+                        bubbles: true
+                    }));
+                }, 180);
+            }
         }
 
         if (SpeechRecognition) {
@@ -182,57 +169,55 @@ def inject_voice_control() -> None:
                         }
                     }
                 }
-                // 3. Questions per Team (3, 5, 7, 10, 20, 50)
+                // 3. Questions per Team dropdown (index 1: "3 Questions / Team", etc.)
                 else if (/question|match/.test(sp)) {
                     const qMatch = sp.match(/\\b(3|5|7|10|20|50)\\b/);
                     if (qMatch) {
-                        applyParamAndReload("v_limit", qMatch[1]);
-                        return;
+                        selectBaseWebDropdown(1, qMatch[1] + " Questions");
                     }
                 }
-                // 4. Curriculum Stream (0 to 13)
+                // 4. Curriculum Stream dropdown (index 0)
                 else {
-                    let foundIdx = -1;
+                    let matchedSearch = null;
                     for (let item of streamKeywords) {
                         if (item.keys.some(k => sp.includes(k))) {
-                            foundIdx = item.idx;
+                            matchedSearch = item.search;
                             break;
                         }
                     }
 
-                    if (foundIdx !== -1) {
-                        applyParamAndReload("v_stream", foundIdx);
-                        return;
-                    }
+                    if (matchedSearch) {
+                        selectBaseWebDropdown(0, matchedSearch);
+                    } else {
+                        // 5. Team A / Team B Answer Buttons
+                        let side = "any";
+                        if (/team a|team alpha|left|blue|team 1/.test(sp)) {
+                            side = "left";
+                            sp = sp.replace(/team a|team alpha|left|blue|team 1/g, "").trim();
+                        } else if (/team b|team omega|right|yellow|team 2/.test(sp)) {
+                            side = "right";
+                            sp = sp.replace(/team b|team omega|right|yellow|team 2/g, "").trim();
+                        }
 
-                    // 5. Team A / Team B Answer Buttons
-                    let side = "any";
-                    if (/team a|team alpha|left|blue|team 1/.test(sp)) {
-                        side = "left";
-                        sp = sp.replace(/team a|team alpha|left|blue|team 1/g, "").trim();
-                    } else if (/team b|team omega|right|yellow|team 2/.test(sp)) {
-                        side = "right";
-                        sp = sp.replace(/team b|team omega|right|yellow|team 2/g, "").trim();
-                    }
+                        const half = parentWin.innerWidth / 2;
+                        for (let b of parentDoc.querySelectorAll('button')) {
+                            if (b.id === 'arena-voice-btn') continue;
+                            const lbl = (b.innerText || "").trim().toLowerCase();
+                            if (!lbl || lbl.includes("reset") || lbl.includes("csv")) continue;
 
-                    const half = parentWin.innerWidth / 2;
-                    for (let b of parentDoc.querySelectorAll('button')) {
-                        if (b.id === 'arena-voice-btn') continue;
-                        const lbl = (b.innerText || "").trim().toLowerCase();
-                        if (!lbl || lbl.includes("reset") || lbl.includes("csv")) continue;
+                            const r = b.getBoundingClientRect();
+                            if (r.width === 0 || r.height === 0) continue;
 
-                        const r = b.getBoundingClientRect();
-                        if (r.width === 0 || r.height === 0) continue;
+                            const isLeft = (r.left + r.width / 2) < half;
+                            if (side === "left" && !isLeft) continue;
+                            if (side === "right" && isLeft) continue;
 
-                        const isLeft = (r.left + r.width / 2) < half;
-                        if (side === "left" && !isLeft) continue;
-                        if (side === "right" && isLeft) continue;
-
-                        const compactLbl = lbl.replace(/\\s+/g, "");
-                        const compactSp = sp.replace(/\\s+/g, "");
-                        if (lbl === sp || compactLbl === compactSp) {
-                            b.click();
-                            break;
+                            const compactLbl = lbl.replace(/\\s+/g, "");
+                            const compactSp = sp.replace(/\\s+/g, "");
+                            if (lbl === sp || compactLbl === compactSp) {
+                                b.click();
+                                break;
+                            }
                         }
                     }
                 }
@@ -276,14 +261,6 @@ def inject_voice_control() -> None:
             if (!isListening) startVoice();
             else stopVoice();
         };
-
-        // Keep mic active automatically after switching Subject or Questions
-        const initUrl = new URL(parentWin.location.href);
-        if (initUrl.searchParams.get("v_auto") === "1") {
-            initUrl.searchParams.delete("v_auto");
-            parentWin.history.replaceState({}, "", initUrl.toString());
-            setTimeout(startVoice, 400);
-        }
     })();
     </script>
     """
