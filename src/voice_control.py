@@ -2,7 +2,7 @@ import streamlit.components.v1 as components
 
 
 def inject_voice_control() -> None:
-    """Injects a separate floating voice controller + live command hint bar tailored to app.py."""
+    """Injects a floating voice controller with proper BaseWeb selectbox event dispatching."""
     voice_html = """
     <script>
     (function() {
@@ -27,7 +27,7 @@ def inject_voice_control() -> None:
             pointerEvents: 'none'
         });
 
-        // Live instruction & feedback pill (visible when listening)
+        // Live instruction & feedback pill
         const guide = parentDoc.createElement('div');
         guide.id = 'arena-voice-guide';
         guide.innerHTML = '💡 Say: <b>"Team A [ans]"</b> • <b>"Team B [ans]"</b> • <b>"Class 1 / MPC / GATE"</b> • <b>"10 questions"</b> • <b>"Reset"</b> • <b>"CSV"</b>';
@@ -70,7 +70,6 @@ def inject_voice_control() -> None:
         parentDoc.body.appendChild(wrapper);
 
         const defaultGuideHTML = guide.innerHTML;
-
         const SpeechRecognition = parentWin.SpeechRecognition || parentWin.webkitSpeechRecognition;
         let recognition = null;
         let isListening = false;
@@ -85,16 +84,16 @@ def inject_voice_control() -> None:
         };
 
         function normalize(text) {
-            let s = text.toLowerCase().trim();
+            let s = text.toLowerCase().trim().replace(/[.,!?]/g, "");
             for (const [w, d] of Object.entries(wordMap)) {
-                s = s.replaceAll(w, d);
+                s = s.replace(new RegExp("\\\\b" + w + "\\\\b", "g"), d);
             }
             return s;
         }
 
         const streamKeywords = [
             { keys: ["brain", "iq", "logical", "reasoning"], match: "Brain Training" },
-            { keys: ["class 1", "class one", "1st"], match: "Class 1 (" },
+            { keys: ["class 1", "1st class", "first class"], match: "Class 1 (" },
             { keys: ["class 2", "class 3", "class 4", "class 5", "2 to 5", "2-5"], match: "Class 2-5" },
             { keys: ["class 6", "class 7", "class 8", "6 to 8", "6-8"], match: "Class 6-8" },
             { keys: ["class 9", "class 10", "9 to 10", "9-10"], match: "Class 9-10" },
@@ -109,21 +108,43 @@ def inject_voice_control() -> None:
             { keys: ["civil"], match: "B.Tech - Civil" }
         ];
 
+        function triggerRealClick(el) {
+            if (!el) return;
+            ['mousedown', 'mouseup', 'click'].forEach(evtType => {
+                el.dispatchEvent(new MouseEvent(evtType, {
+                    view: parentWin,
+                    bubbles: true,
+                    cancelable: true
+                }));
+            });
+        }
+
         function selectDropdownOption(selectIndex, matchSubstring) {
             const selects = parentDoc.querySelectorAll('[data-baseweb="select"]');
-            if (!selects[selectIndex]) return;
-            selects[selectIndex].click();
-            setTimeout(() => {
-                const options = parentDoc.querySelectorAll('[role="option"], li');
+            const box = selects[selectIndex];
+            if (!box) return;
+
+            // Click the inner combobox/input so BaseWeb opens its popup menu
+            const trigger = box.querySelector('[role="combobox"], input') || box;
+            triggerRealClick(trigger);
+
+            // Poll up to 800ms for Streamlit's dropdown menu options to appear
+            let attempts = 0;
+            const timer = setInterval(() => {
+                attempts++;
+                const options = parentDoc.querySelectorAll('[role="option"], ul[data-baseweb="menu"] li');
                 for (let opt of options) {
                     const txt = (opt.innerText || "").trim();
                     if (txt.toLowerCase().includes(matchSubstring.toLowerCase())) {
-                        opt.click();
+                        triggerRealClick(opt);
+                        clearInterval(timer);
                         return;
                     }
                 }
-                parentDoc.body.click();
-            }, 250);
+                if (attempts > 8) {
+                    clearInterval(timer);
+                }
+            }, 100);
         }
 
         if (SpeechRecognition) {
@@ -137,28 +158,32 @@ def inject_voice_control() -> None:
                 let sp = normalize(raw);
                 guide.innerHTML = '🗣️ Heard: <b>"' + raw.trim() + '"</b>';
 
+                // 1. Reset button
                 if (/reset|restart|new match|new game/.test(sp)) {
                     for (let b of parentDoc.querySelectorAll('button')) {
                         if ((b.innerText || "").toLowerCase().includes("reset")) {
-                            b.click();
+                            triggerRealClick(b);
                             break;
                         }
                     }
                 }
+                // 2. CSV Report button
                 else if (/csv|export|download|report/.test(sp)) {
                     for (let b of parentDoc.querySelectorAll('button, a')) {
                         if ((b.innerText || "").toLowerCase().includes("csv")) {
-                            b.click();
+                            triggerRealClick(b);
                             break;
                         }
                     }
                 }
+                // 3. Questions per Team dropdown (index 1)
                 else if (/question|match/.test(sp)) {
                     const qMatch = sp.match(/\\b(3|5|7|10|20|50)\\b/);
                     if (qMatch) {
                         selectDropdownOption(1, qMatch[1] + " Questions");
                     }
                 }
+                // 4. Curriculum Stream dropdown (index 0)
                 else {
                     let matchedStream = null;
                     for (let item of streamKeywords) {
@@ -171,6 +196,7 @@ def inject_voice_control() -> None:
                     if (matchedStream) {
                         selectDropdownOption(0, matchedStream);
                     } else {
+                        // 5. Team A / Team B Answer Buttons
                         let side = "any";
                         if (/team a|team alpha|left|blue|team 1/.test(sp)) {
                             side = "left";
@@ -196,7 +222,7 @@ def inject_voice_control() -> None:
                             const compactLbl = lbl.replace(/\\s+/g, "");
                             const compactSp = sp.replace(/\\s+/g, "");
                             if (lbl === sp || compactLbl === compactSp) {
-                                b.click();
+                                triggerRealClick(b);
                                 break;
                             }
                         }
