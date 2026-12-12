@@ -7,7 +7,7 @@ def sync_voice_params(streams: tuple, win_options: tuple) -> None:
 
 
 def inject_voice_control() -> None:
-    """Injects a floating voice controller that opens Streamlit selectboxes and clicks options."""
+    """Injects a floating voice controller using ArrowDown + Enter on Streamlit selectboxes."""
     voice_html = """
     <script>
     (function() {
@@ -93,64 +93,64 @@ def inject_voice_control() -> None:
             return s;
         }
 
+        // Exact indices in STREAMS tuple (0 to 13)
         const streamKeywords = [
-            { keys: ["brain", "iq", "logical", "reasoning"], search: "Brain Training" },
-            { keys: ["class 1", "1st class", "first class"], search: "Class 1 (" },
-            { keys: ["class 2", "class 3", "class 4", "class 5", "2 to 5", "2-5"], search: "Class 2-5" },
-            { keys: ["class 6", "class 7", "class 8", "6 to 8", "6-8"], search: "Class 6-8" },
-            { keys: ["class 9", "class 10", "9 to 10", "9-10"], search: "Class 9-10" },
-            { keys: ["mpc"], search: "Inter - MPC" },
-            { keys: ["bipc", "by pc", "biology"], search: "Inter - BiPC" },
-            { keys: ["mec", "cec", "commerce"], search: "Inter - MEC" },
-            { keys: ["eapcet", "jee", "entrance"], search: "Entrance - EAPCET" },
-            { keys: ["gate"], search: "Competitive - GATE" },
-            { keys: ["cse", "it", "computer"], search: "B.Tech - CSE" },
-            { keys: ["ece", "eee", "electronics", "electrical"], search: "B.Tech - ECE" },
-            { keys: ["mechanical", "mech"], search: "B.Tech - Mechanical" },
-            { keys: ["civil"], search: "B.Tech - Civil" }
+            { keys: ["brain", "iq", "logical", "reasoning"], idx: 0 },
+            { keys: ["class 1", "1st class", "first class"], idx: 1 },
+            { keys: ["class 2", "class 3", "class 4", "class 5", "2 to 5", "2-5"], idx: 2 },
+            { keys: ["class 6", "class 7", "class 8", "6 to 8", "6-8"], idx: 3 },
+            { keys: ["class 9", "class 10", "9 to 10", "9-10"], idx: 4 },
+            { keys: ["mpc"], idx: 5 },
+            { keys: ["bipc", "by pc", "biology"], idx: 6 },
+            { keys: ["mec", "cec", "commerce"], idx: 7 },
+            { keys: ["eapcet", "jee", "entrance"], idx: 8 },
+            { keys: ["gate"], idx: 9 },
+            { keys: ["cse", "it", "computer"], idx: 10 },
+            { keys: ["ece", "eee", "electronics", "electrical"], idx: 11 },
+            { keys: ["mechanical", "mech"], idx: 12 },
+            { keys: ["civil"], idx: 13 }
         ];
 
-        function firePointerClick(el) {
-            if (!el) return;
-            ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(type => {
-                el.dispatchEvent(new MouseEvent(type, {
-                    view: parentWin,
-                    bubbles: true,
-                    cancelable: true,
-                    buttons: 1
-                }));
-            });
+        const winOptions =;
+
+        function fireKey(el, key, keyCode) {
+            el.dispatchEvent(new KeyboardEvent('keydown', {
+                key: key,
+                code: key,
+                keyCode: keyCode,
+                which: keyCode,
+                bubbles: true,
+                cancelable: true
+            }));
         }
 
-        // Opens BaseWeb selectbox popover and clicks the matching [role="option"]
-        function selectBaseWebDropdown(selectIndex, searchText) {
+        // Opens BaseWeb selectbox via ArrowDown and steps to exact targetIndex + Enter
+        function selectDropdownByIndex(selectIndex, targetIndex, totalItems) {
             const selects = parentDoc.querySelectorAll('[data-baseweb="select"]');
             const box = selects[selectIndex];
             if (!box) return;
 
-            // Click the visible control wrapper (first child div) to open the dropdown portal
-            const control = box.firstElementChild || box;
-            firePointerClick(control);
+            const input = box.querySelector('input') || box.querySelector('[role="combobox"]');
+            if (!input) return;
 
-            let tries = 0;
-            const poll = setInterval(() => {
-                tries++;
-                const options = parentDoc.querySelectorAll('[role="option"], [data-baseweb="menu"] li');
-                if (options.length > 0) {
-                    for (let opt of options) {
-                        const txt = (opt.innerText || opt.textContent || "").trim();
-                        if (txt.toLowerCase().includes(searchText.toLowerCase())) {
-                            opt.scrollIntoView({ block: 'nearest' });
-                            firePointerClick(opt);
-                            clearInterval(poll);
-                            return;
-                        }
-                    }
+            input.focus();
+            // Step 1: Open the menu with ArrowDown
+            fireKey(input, 'ArrowDown', 40);
+
+            setTimeout(() => {
+                // Step 2: Reset highlight to index 0 using Home key (or ArrowUp loop)
+                fireKey(input, 'Home', 36);
+                for (let u = 0; u < totalItems; u++) {
+                    fireKey(input, 'ArrowUp', 38);
                 }
-                if (tries >= 12) {
-                    clearInterval(poll);
+                // Step 3: Step down to targetIndex and press Enter
+                for (let d = 0; d < targetIndex; d++) {
+                    fireKey(input, 'ArrowDown', 40);
                 }
-            }, 100);
+                setTimeout(() => {
+                    fireKey(input, 'Enter', 13);
+                }, 60);
+            }, 150);
         }
 
         if (SpeechRecognition) {
@@ -182,25 +182,28 @@ def inject_voice_control() -> None:
                         }
                     }
                 }
-                // 3. Questions per Team dropdown (index 1)
+                // 3. Questions per Team dropdown (index 1:)
                 else if (/question|match/.test(sp)) {
                     const qMatch = sp.match(/\\b(3|5|7|10|20|50)\\b/);
                     if (qMatch) {
-                        selectBaseWebDropdown(1, qMatch[1] + " Questions");
+                        const qIdx = winOptions.indexOf(parseInt(qMatch[1], 10));
+                        if (qIdx !== -1) {
+                            selectDropdownByIndex(1, qIdx, winOptions.length);
+                        }
                     }
                 }
-                // 4. Curriculum Stream dropdown (index 0)
+                // 4. Curriculum Stream dropdown (index 0: 14 items)
                 else {
-                    let matchedSearch = null;
+                    let foundIdx = -1;
                     for (let item of streamKeywords) {
                         if (item.keys.some(k => sp.includes(k))) {
-                            matchedSearch = item.search;
+                            foundIdx = item.idx;
                             break;
                         }
                     }
 
-                    if (matchedSearch) {
-                        selectBaseWebDropdown(0, matchedSearch);
+                    if (foundIdx !== -1) {
+                        selectDropdownByIndex(0, foundIdx, 14);
                     } else {
                         // 5. Team A / Team B Answer Buttons
                         let side = "any";
