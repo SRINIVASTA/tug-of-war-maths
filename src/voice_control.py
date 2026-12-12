@@ -1,8 +1,48 @@
+import streamlit as st
 import streamlit.components.v1 as components
 
 
+def sync_voice_params(streams: tuple, win_options: tuple) -> None:
+    """Applies voice-requested stream or question-count changes cleanly via query_params."""
+    params = st.query_params
+    changed = False
+
+    if "v_stream" in params:
+        try:
+            idx = int(params["v_stream"])
+            if 0 <= idx < len(streams):
+                st.session_state.stream = streams[idx]
+                changed = True
+        except ValueError:
+            pass
+        del params["v_stream"]
+
+    if "v_limit" in params:
+        try:
+            val = int(params["v_limit"])
+            if val in win_options:
+                st.session_state.win_threshold = val
+                changed = True
+        except ValueError:
+            pass
+        del params["v_limit"]
+
+    if changed:
+        st.session_state.rope_pos = 0
+        st.session_state.team_a_score = 0
+        st.session_state.team_b_score = 0
+        st.session_state.q_count_a = 0
+        st.session_state.q_count_b = 0
+        st.session_state.seen_a = set()
+        st.session_state.seen_b = set()
+        st.session_state.celebrated = False
+        for key in ("prob_a", "prob_b", "start_a", "start_b"):
+            st.session_state.pop(key, None)
+        st.rerun()
+
+
 def inject_voice_control() -> None:
-    """Injects a floating voice controller with proper BaseWeb selectbox event dispatching."""
+    """Injects a floating voice controller for Streams, Questions, Reset, CSV, and Team A/B buttons."""
     voice_html = """
     <script>
     (function() {
@@ -11,7 +51,6 @@ def inject_voice_control() -> None:
 
         if (parentDoc.getElementById('arena-voice-wrapper')) return;
 
-        // Floating container above bottom branding bar
         const wrapper = parentDoc.createElement('div');
         wrapper.id = 'arena-voice-wrapper';
         Object.assign(wrapper.style, {
@@ -27,7 +66,6 @@ def inject_voice_control() -> None:
             pointerEvents: 'none'
         });
 
-        // Live instruction & feedback pill
         const guide = parentDoc.createElement('div');
         guide.id = 'arena-voice-guide';
         guide.innerHTML = '💡 Say: <b>"Team A [ans]"</b> • <b>"Team B [ans]"</b> • <b>"Class 1 / MPC / GATE"</b> • <b>"10 questions"</b> • <b>"Reset"</b> • <b>"CSV"</b>';
@@ -47,7 +85,6 @@ def inject_voice_control() -> None:
             textOverflow: 'ellipsis'
         });
 
-        // Main toggle button
         const btn = parentDoc.createElement('button');
         btn.id = 'arena-voice-btn';
         btn.innerText = '🎙️ Voice: OFF';
@@ -91,60 +128,29 @@ def inject_voice_control() -> None:
             return s;
         }
 
+        // Exact index mapping to STREAMS tuple in app.py (0 to 13)
         const streamKeywords = [
-            { keys: ["brain", "iq", "logical", "reasoning"], match: "Brain Training" },
-            { keys: ["class 1", "1st class", "first class"], match: "Class 1 (" },
-            { keys: ["class 2", "class 3", "class 4", "class 5", "2 to 5", "2-5"], match: "Class 2-5" },
-            { keys: ["class 6", "class 7", "class 8", "6 to 8", "6-8"], match: "Class 6-8" },
-            { keys: ["class 9", "class 10", "9 to 10", "9-10"], match: "Class 9-10" },
-            { keys: ["mpc"], match: "Inter - MPC" },
-            { keys: ["bipc", "by pc", "biology"], match: "Inter - BiPC" },
-            { keys: ["mec", "cec", "commerce"], match: "Inter - MEC / CEC" },
-            { keys: ["eapcet", "jee", "entrance"], match: "Entrance - EAPCET / JEE" },
-            { keys: ["gate"], match: "Competitive - GATE" },
-            { keys: ["cse", "it", "computer"], match: "B.Tech - CSE / IT" },
-            { keys: ["ece", "eee", "electronics", "electrical"], match: "B.Tech - ECE / EEE" },
-            { keys: ["mechanical", "mech"], match: "B.Tech - Mechanical" },
-            { keys: ["civil"], match: "B.Tech - Civil" }
+            { keys: ["brain", "iq", "logical", "reasoning"], idx: 0 },
+            { keys: ["class 1", "1st class", "first class"], idx: 1 },
+            { keys: ["class 2", "class 3", "class 4", "class 5", "2 to 5", "2-5"], idx: 2 },
+            { keys: ["class 6", "class 7", "class 8", "6 to 8", "6-8"], idx: 3 },
+            { keys: ["class 9", "class 10", "9 to 10", "9-10"], idx: 4 },
+            { keys: ["mpc"], idx: 5 },
+            { keys: ["bipc", "by pc", "biology"], idx: 6 },
+            { keys: ["mec", "cec", "commerce"], idx: 7 },
+            { keys: ["eapcet", "jee", "entrance"], idx: 8 },
+            { keys: ["gate"], idx: 9 },
+            { keys: ["cse", "it", "computer"], idx: 10 },
+            { keys: ["ece", "eee", "electronics", "electrical"], idx: 11 },
+            { keys: ["mechanical", "mech"], idx: 12 },
+            { keys: ["civil"], idx: 13 }
         ];
 
-        function triggerRealClick(el) {
-            if (!el) return;
-            ['mousedown', 'mouseup', 'click'].forEach(evtType => {
-                el.dispatchEvent(new MouseEvent(evtType, {
-                    view: parentWin,
-                    bubbles: true,
-                    cancelable: true
-                }));
-            });
-        }
-
-        function selectDropdownOption(selectIndex, matchSubstring) {
-            const selects = parentDoc.querySelectorAll('[data-baseweb="select"]');
-            const box = selects[selectIndex];
-            if (!box) return;
-
-            // Click the inner combobox/input so BaseWeb opens its popup menu
-            const trigger = box.querySelector('[role="combobox"], input') || box;
-            triggerRealClick(trigger);
-
-            // Poll up to 800ms for Streamlit's dropdown menu options to appear
-            let attempts = 0;
-            const timer = setInterval(() => {
-                attempts++;
-                const options = parentDoc.querySelectorAll('[role="option"], ul[data-baseweb="menu"] li');
-                for (let opt of options) {
-                    const txt = (opt.innerText || "").trim();
-                    if (txt.toLowerCase().includes(matchSubstring.toLowerCase())) {
-                        triggerRealClick(opt);
-                        clearInterval(timer);
-                        return;
-                    }
-                }
-                if (attempts > 8) {
-                    clearInterval(timer);
-                }
-            }, 100);
+        function applyParamAndReload(key, val) {
+            const url = new URL(parentWin.location.href);
+            url.searchParams.set(key, val);
+            if (isListening) url.searchParams.set("v_auto", "1");
+            parentWin.location.href = url.toString();
         }
 
         if (SpeechRecognition) {
@@ -162,7 +168,7 @@ def inject_voice_control() -> None:
                 if (/reset|restart|new match|new game/.test(sp)) {
                     for (let b of parentDoc.querySelectorAll('button')) {
                         if ((b.innerText || "").toLowerCase().includes("reset")) {
-                            triggerRealClick(b);
+                            b.click();
                             break;
                         }
                     }
@@ -171,60 +177,62 @@ def inject_voice_control() -> None:
                 else if (/csv|export|download|report/.test(sp)) {
                     for (let b of parentDoc.querySelectorAll('button, a')) {
                         if ((b.innerText || "").toLowerCase().includes("csv")) {
-                            triggerRealClick(b);
+                            b.click();
                             break;
                         }
                     }
                 }
-                // 3. Questions per Team dropdown (index 1)
+                // 3. Questions per Team (3, 5, 7, 10, 20, 50)
                 else if (/question|match/.test(sp)) {
                     const qMatch = sp.match(/\\b(3|5|7|10|20|50)\\b/);
                     if (qMatch) {
-                        selectDropdownOption(1, qMatch[1] + " Questions");
+                        applyParamAndReload("v_limit", qMatch[1]);
+                        return;
                     }
                 }
-                // 4. Curriculum Stream dropdown (index 0)
+                // 4. Curriculum Stream (0 to 13)
                 else {
-                    let matchedStream = null;
+                    let foundIdx = -1;
                     for (let item of streamKeywords) {
                         if (item.keys.some(k => sp.includes(k))) {
-                            matchedStream = item.match;
+                            foundIdx = item.idx;
                             break;
                         }
                     }
 
-                    if (matchedStream) {
-                        selectDropdownOption(0, matchedStream);
-                    } else {
-                        // 5. Team A / Team B Answer Buttons
-                        let side = "any";
-                        if (/team a|team alpha|left|blue|team 1/.test(sp)) {
-                            side = "left";
-                            sp = sp.replace(/team a|team alpha|left|blue|team 1/g, "").trim();
-                        } else if (/team b|team omega|right|yellow|team 2/.test(sp)) {
-                            side = "right";
-                            sp = sp.replace(/team b|team omega|right|yellow|team 2/g, "").trim();
-                        }
+                    if (foundIdx !== -1) {
+                        applyParamAndReload("v_stream", foundIdx);
+                        return;
+                    }
 
-                        const half = parentWin.innerWidth / 2;
-                        for (let b of parentDoc.querySelectorAll('button')) {
-                            if (b.id === 'arena-voice-btn') continue;
-                            const lbl = (b.innerText || "").trim().toLowerCase();
-                            if (!lbl || lbl.includes("reset") || lbl.includes("csv")) continue;
+                    // 5. Team A / Team B Answer Buttons
+                    let side = "any";
+                    if (/team a|team alpha|left|blue|team 1/.test(sp)) {
+                        side = "left";
+                        sp = sp.replace(/team a|team alpha|left|blue|team 1/g, "").trim();
+                    } else if (/team b|team omega|right|yellow|team 2/.test(sp)) {
+                        side = "right";
+                        sp = sp.replace(/team b|team omega|right|yellow|team 2/g, "").trim();
+                    }
 
-                            const r = b.getBoundingClientRect();
-                            if (r.width === 0 || r.height === 0) continue;
+                    const half = parentWin.innerWidth / 2;
+                    for (let b of parentDoc.querySelectorAll('button')) {
+                        if (b.id === 'arena-voice-btn') continue;
+                        const lbl = (b.innerText || "").trim().toLowerCase();
+                        if (!lbl || lbl.includes("reset") || lbl.includes("csv")) continue;
 
-                            const isLeft = (r.left + r.width / 2) < half;
-                            if (side === "left" && !isLeft) continue;
-                            if (side === "right" && isLeft) continue;
+                        const r = b.getBoundingClientRect();
+                        if (r.width === 0 || r.height === 0) continue;
 
-                            const compactLbl = lbl.replace(/\\s+/g, "");
-                            const compactSp = sp.replace(/\\s+/g, "");
-                            if (lbl === sp || compactLbl === compactSp) {
-                                triggerRealClick(b);
-                                break;
-                            }
+                        const isLeft = (r.left + r.width / 2) < half;
+                        if (side === "left" && !isLeft) continue;
+                        if (side === "right" && isLeft) continue;
+
+                        const compactLbl = lbl.replace(/\\s+/g, "");
+                        const compactSp = sp.replace(/\\s+/g, "");
+                        if (lbl === sp || compactLbl === compactSp) {
+                            b.click();
+                            break;
                         }
                     }
                 }
@@ -241,28 +249,41 @@ def inject_voice_control() -> None:
             };
         }
 
-        btn.onclick = () => {
+        function startVoice() {
             if (!recognition) {
                 alert("Please open in Google Chrome, Edge, or Safari to use Voice Mode.");
                 return;
             }
-            if (!isListening) {
-                isListening = true;
-                recognition.start();
-                btn.style.background = '#059669';
-                btn.style.borderColor = '#34d399';
-                btn.innerText = '🎙️ Listening...';
-                guide.style.display = 'block';
-                guide.innerHTML = defaultGuideHTML;
-            } else {
-                isListening = false;
-                recognition.stop();
-                btn.style.background = '#1e293b';
-                btn.style.borderColor = '#38bdf8';
-                btn.innerText = '🎙️ Voice: OFF';
-                guide.style.display = 'none';
-            }
+            isListening = true;
+            try { recognition.start(); } catch (e) {}
+            btn.style.background = '#059669';
+            btn.style.borderColor = '#34d399';
+            btn.innerText = '🎙️ Listening...';
+            guide.style.display = 'block';
+            guide.innerHTML = defaultGuideHTML;
+        }
+
+        function stopVoice() {
+            isListening = false;
+            if (recognition) recognition.stop();
+            btn.style.background = '#1e293b';
+            btn.style.borderColor = '#38bdf8';
+            btn.innerText = '🎙️ Voice: OFF';
+            guide.style.display = 'none';
+        }
+
+        btn.onclick = () => {
+            if (!isListening) startVoice();
+            else stopVoice();
         };
+
+        // Keep mic active automatically after switching Subject or Questions
+        const initUrl = new URL(parentWin.location.href);
+        if (initUrl.searchParams.get("v_auto") === "1") {
+            initUrl.searchParams.delete("v_auto");
+            parentWin.history.replaceState({}, "", initUrl.toString());
+            setTimeout(startVoice, 400);
+        }
     })();
     </script>
     """
