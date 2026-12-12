@@ -1,4 +1,3 @@
-import streamlit as st
 import streamlit.components.v1 as components
 
 
@@ -8,7 +7,7 @@ def sync_voice_params(streams: tuple, win_options: tuple) -> None:
 
 
 def inject_voice_control() -> None:
-    """Injects a floating voice controller that directly operates Streamlit selectboxes & buttons."""
+    """Injects a floating voice controller that opens Streamlit selectboxes and clicks options."""
     voice_html = """
     <script>
     (function() {
@@ -94,7 +93,6 @@ def inject_voice_control() -> None:
             return s;
         }
 
-        // Exact search strings that uniquely match each option in Streamlit's selectboxes
         const streamKeywords = [
             { keys: ["brain", "iq", "logical", "reasoning"], search: "Brain Training" },
             { keys: ["class 1", "1st class", "first class"], search: "Class 1 (" },
@@ -112,32 +110,47 @@ def inject_voice_control() -> None:
             { keys: ["civil"], search: "B.Tech - Civil" }
         ];
 
-        // Opens BaseWeb selectbox via its inner <input>, types the search text, and hits Enter
+        function firePointerClick(el) {
+            if (!el) return;
+            ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click'].forEach(type => {
+                el.dispatchEvent(new MouseEvent(type, {
+                    view: parentWin,
+                    bubbles: true,
+                    cancelable: true,
+                    buttons: 1
+                }));
+            });
+        }
+
+        // Opens BaseWeb selectbox popover and clicks the matching [role="option"]
         function selectBaseWebDropdown(selectIndex, searchText) {
             const selects = parentDoc.querySelectorAll('[data-baseweb="select"]');
             const box = selects[selectIndex];
             if (!box) return;
 
-            const input = box.querySelector('input');
-            if (input) {
-                input.focus();
-                input.click();
+            // Click the visible control wrapper (first child div) to open the dropdown portal
+            const control = box.firstElementChild || box;
+            firePointerClick(control);
 
-                // Set React-controlled input value natively
-                const nativeSetter = Object.getOwnPropertyDescriptor(parentWin.HTMLInputElement.prototype, 'value').set;
-                nativeSetter.call(input, searchText);
-                input.dispatchEvent(new Event('input', { bubbles: true }));
-
-                setTimeout(() => {
-                    input.dispatchEvent(new KeyboardEvent('keydown', {
-                        key: 'Enter',
-                        code: 'Enter',
-                        keyCode: 13,
-                        which: 13,
-                        bubbles: true
-                    }));
-                }, 180);
-            }
+            let tries = 0;
+            const poll = setInterval(() => {
+                tries++;
+                const options = parentDoc.querySelectorAll('[role="option"], [data-baseweb="menu"] li');
+                if (options.length > 0) {
+                    for (let opt of options) {
+                        const txt = (opt.innerText || opt.textContent || "").trim();
+                        if (txt.toLowerCase().includes(searchText.toLowerCase())) {
+                            opt.scrollIntoView({ block: 'nearest' });
+                            firePointerClick(opt);
+                            clearInterval(poll);
+                            return;
+                        }
+                    }
+                }
+                if (tries >= 12) {
+                    clearInterval(poll);
+                }
+            }, 100);
         }
 
         if (SpeechRecognition) {
@@ -169,7 +182,7 @@ def inject_voice_control() -> None:
                         }
                     }
                 }
-                // 3. Questions per Team dropdown (index 1: "3 Questions / Team", etc.)
+                // 3. Questions per Team dropdown (index 1)
                 else if (/question|match/.test(sp)) {
                     const qMatch = sp.match(/\\b(3|5|7|10|20|50)\\b/);
                     if (qMatch) {
