@@ -3,6 +3,7 @@ import pandas as pd
 import streamlit as st
 from src.engine import MathEngine, MathProblem
 from src.ui_components import inject_kiosk_css, render_arena_svg, render_footer
+from src.voice_control import inject_voice_control
 
 st.set_page_config(
     page_title="Tug-of-War Maths & Engineering Arena",
@@ -12,6 +13,7 @@ st.set_page_config(
 )
 
 inject_kiosk_css()
+inject_voice_control()
 
 STREAMS = (
     "Brain Training - Logical Reasoning & IQ Puzzles",
