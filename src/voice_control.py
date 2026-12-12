@@ -2,23 +2,56 @@ import streamlit.components.v1 as components
 
 
 def inject_voice_control() -> None:
-  """Injects a separate floating voice controller tailored to app.py controls & split-screen buttons."""
-  voice_html = """
+    """Injects a separate floating voice controller + live command hint bar tailored to app.py."""
+    voice_html = """
     <script>
     (function() {
         const parentDoc = window.parent.document;
         const parentWin = window.parent;
 
-        if (parentDoc.getElementById('arena-voice-btn')) return;
+        if (parentDoc.getElementById('arena-voice-wrapper')) return;
 
+        // Floating container above bottom branding bar
+        const wrapper = parentDoc.createElement('div');
+        wrapper.id = 'arena-voice-wrapper';
+        Object.assign(wrapper.style, {
+            position: 'fixed',
+            bottom: '42px',
+            right: '12px',
+            left: '12px',
+            zIndex: '999999',
+            display: 'flex',
+            justifyContent: 'flex-end',
+            alignItems: 'center',
+            gap: '8px',
+            pointerEvents: 'none'
+        });
+
+        // Live instruction & feedback pill (visible when listening)
+        const guide = parentDoc.createElement('div');
+        guide.id = 'arena-voice-guide';
+        guide.innerHTML = '💡 Say: <b>"Team A [ans]"</b> • <b>"Team B [ans]"</b> • <b>"Class 1 / MPC / GATE"</b> • <b>"10 questions"</b> • <b>"Reset"</b> • <b>"CSV"</b>';
+        Object.assign(guide.style, {
+            display: 'none',
+            background: 'rgba(15, 23, 42, 0.94)',
+            color: '#e2e8f0',
+            border: '1px solid #38bdf8',
+            borderRadius: '50px',
+            padding: '6px 14px',
+            fontSize: '12px',
+            boxShadow: '0 4px 14px rgba(0,0,0,0.55)',
+            pointerEvents: 'auto',
+            maxWidth: '75vw',
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis'
+        });
+
+        // Main toggle button
         const btn = parentDoc.createElement('button');
         btn.id = 'arena-voice-btn';
         btn.innerText = '🎙️ Voice: OFF';
         Object.assign(btn.style, {
-            position: 'fixed',
-            bottom: '44px',
-            right: '14px',
-            zIndex: '999999',
             background: '#1e293b',
             color: '#f8fafc',
             border: '2px solid #38bdf8',
@@ -27,22 +60,28 @@ def inject_voice_control() -> None:
             fontWeight: '700',
             fontSize: '12px',
             cursor: 'pointer',
-            boxShadow: '0 4px 14px rgba(0,0,0,0.55)'
+            boxShadow: '0 4px 14px rgba(0,0,0,0.55)',
+            pointerEvents: 'auto',
+            flexShrink: '0'
         });
-        parentDoc.body.appendChild(btn);
+
+        wrapper.appendChild(guide);
+        wrapper.appendChild(btn);
+        parentDoc.body.appendChild(wrapper);
+
+        const defaultGuideHTML = guide.innerHTML;
 
         const SpeechRecognition = parentWin.SpeechRecognition || parentWin.webkitSpeechRecognition;
         let recognition = null;
         let isListening = false;
 
-        // Convert spoken numbers & math terms to match MathEngine choices
         const wordMap = {
             "zero": "0", "one": "1", "two": "2", "three": "3", "four": "4",
             "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9",
             "ten": "10", "eleven": "11", "twelve": "12", "thirteen": "13",
             "fourteen": "14", "fifteen": "15", "sixteen": "16", "seventeen": "17",
             "eighteen": "18", "nineteen": "19", "twenty": "20", "thirty": "30",
-            "forty": "40", "fifty": "50", "minus ": "-"
+            "forty": "40", "fifty": "50", "hundred": "100", "minus ": "-"
         };
 
         function normalize(text) {
@@ -53,7 +92,6 @@ def inject_voice_control() -> None:
             return s;
         }
 
-        // Map spoken subject keywords to exact STREAMS strings in app.py
         const streamKeywords = [
             { keys: ["brain", "iq", "logical", "reasoning"], match: "Brain Training" },
             { keys: ["class 1", "class one", "1st"], match: "Class 1 (" },
@@ -97,9 +135,8 @@ def inject_voice_control() -> None:
             recognition.onresult = (event) => {
                 const raw = event.results[event.results.length - 1][0].transcript;
                 let sp = normalize(raw);
-                btn.innerText = '🗣️ "' + raw.trim() + '"';
+                guide.innerHTML = '🗣️ Heard: <b>"' + raw.trim() + '"</b>';
 
-                // 1. Reset button ("🔄 Reset")
                 if (/reset|restart|new match|new game/.test(sp)) {
                     for (let b of parentDoc.querySelectorAll('button')) {
                         if ((b.innerText || "").toLowerCase().includes("reset")) {
@@ -108,7 +145,6 @@ def inject_voice_control() -> None:
                         }
                     }
                 }
-                // 2. CSV Report button ("📥 CSV Report")
                 else if (/csv|export|download|report/.test(sp)) {
                     for (let b of parentDoc.querySelectorAll('button, a')) {
                         if ((b.innerText || "").toLowerCase().includes("csv")) {
@@ -117,14 +153,12 @@ def inject_voice_control() -> None:
                         }
                     }
                 }
-                // 3. Questions per Team dropdown (ctrl_col2 -> index 1: 3, 5, 7, 10, 20, 50)
                 else if (/question|match/.test(sp)) {
                     const qMatch = sp.match(/\\b(3|5|7|10|20|50)\\b/);
                     if (qMatch) {
                         selectDropdownOption(1, qMatch[1] + " Questions");
                     }
                 }
-                // 4. Curriculum Stream dropdown (ctrl_col1 -> index 0)
                 else {
                     let matchedStream = null;
                     for (let item of streamKeywords) {
@@ -137,7 +171,6 @@ def inject_voice_control() -> None:
                     if (matchedStream) {
                         selectDropdownOption(0, matchedStream);
                     } else {
-                        // 5. Team A (Left) / Team B (Right) 4-Option Answer Buttons
                         let side = "any";
                         if (/team a|team alpha|left|blue|team 1/.test(sp)) {
                             side = "left";
@@ -160,7 +193,6 @@ def inject_voice_control() -> None:
                             if (side === "left" && !isLeft) continue;
                             if (side === "right" && isLeft) continue;
 
-                            // Exact match for numeric/binary/Laplace choices
                             const compactLbl = lbl.replace(/\\s+/g, "");
                             const compactSp = sp.replace(/\\s+/g, "");
                             if (lbl === sp || compactLbl === compactSp) {
@@ -172,8 +204,8 @@ def inject_voice_control() -> None:
                 }
 
                 setTimeout(() => {
-                    if (isListening) btn.innerText = '🎙️ Listening...';
-                }, 1300);
+                    if (isListening) guide.innerHTML = defaultGuideHTML;
+                }, 2200);
             };
 
             recognition.onend = () => {
@@ -194,15 +226,18 @@ def inject_voice_control() -> None:
                 btn.style.background = '#059669';
                 btn.style.borderColor = '#34d399';
                 btn.innerText = '🎙️ Listening...';
+                guide.style.display = 'block';
+                guide.innerHTML = defaultGuideHTML;
             } else {
                 isListening = false;
                 recognition.stop();
                 btn.style.background = '#1e293b';
                 btn.style.borderColor = '#38bdf8';
                 btn.innerText = '🎙️ Voice: OFF';
+                guide.style.display = 'none';
             }
         };
     })();
     </script>
     """
-  components.html(voice_html, height=0, width=0)
+    components.html(voice_html, height=0, width=0)
