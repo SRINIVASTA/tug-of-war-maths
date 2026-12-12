@@ -3,7 +3,7 @@ import pandas as pd
 import streamlit as st
 from src.engine import MathEngine, MathProblem
 from src.ui_components import inject_kiosk_css, render_arena_svg, render_footer
-from src.voice_control import inject_voice_control
+from src.voice_control import inject_voice_control, sync_voice_params
 
 st.set_page_config(
     page_title="Tug-of-War Maths & Engineering Arena",
@@ -157,6 +157,7 @@ def handle_answer(team: str, selected: str) -> None:
         }
     )
 
+sync_voice_params(STREAMS, WIN_OPTIONS)
 init_session()
 
 # --- TOP CONTROL BAR ---
