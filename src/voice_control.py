@@ -33,7 +33,7 @@ def inject_voice_control() -> None:
 
         const guide = parentDoc.createElement('div');
         guide.id = 'arena-voice-guide';
-        guide.innerHTML = '💡 Say: <b>"Team A [ans]"</b> • <b>"Team B [ans]"</b> • <b>"Brain Training / Class 1 / MPC"</b> • <b>"5 questions"</b> • <b>"Reset"</b>';
+        guide.innerHTML = '💡 Say: <b>"Team A [ans]"</b> • <b>"Team B [ans]"</b> • <b>"Brain Training / Class 1 / MPC"</b> • <b>"10 questions"</b> • <b>"Reset"</b>';
         Object.assign(guide.style, {
             display: 'none',
             background: 'rgba(15, 23, 42, 0.94)',
@@ -98,7 +98,6 @@ def inject_voice_control() -> None:
             return s;
         }
 
-        // Exact visible prefixes in STREAMS tuple (0 to 13)
         const streamKeywords = [
             { keys: ["brain training", "brain", "training", "iq", "logical", "reasoning", "puzzle", "puzzles"], matchText: "Brain Training" },
             { keys: ["class 1", "1st class", "1 class"], matchText: "Class 1 (" },
@@ -115,40 +114,69 @@ def inject_voice_control() -> None:
             { keys: ["mechanical", "mech"], matchText: "B.Tech - Mechanical" },
             { keys: ["civil"], matchText: "B.Tech - Civil" }
         ];
-        function simulateRealClick(el) {
-            if (!el) return;
-            const opts = { bubbles: true, cancelable: true, view: parentWin, button: 0 };
-            el.dispatchEvent(new PointerEvent('pointerdown', opts));
-            el.dispatchEvent(new MouseEvent('mousedown', opts));
-            el.dispatchEvent(new PointerEvent('pointerup', opts));
-            el.dispatchEvent(new MouseEvent('mouseup', opts));
+        // Invokes React's internal __reactProps$ onClick/onMouseDown directly
+        function triggerReactClick(el) {
+            if (!el) return false;
+            const propsKey = Object.keys(el).find(k => k.startsWith('__reactProps$'));
+            if (propsKey && el[propsKey]) {
+                const props = el[propsKey];
+                const fakeEvent = {
+                    preventDefault: () => {},
+                    stopPropagation: () => {},
+                    target: el,
+                    currentTarget: el,
+                    button: 0
+                };
+                if (typeof props.onMouseDown === 'function') props.onMouseDown(fakeEvent);
+                if (typeof props.onClick === 'function') {
+                    props.onClick(fakeEvent);
+                    return true;
+                }
+            }
+            el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: parentWin }));
             el.click();
+            return false;
         }
 
-        // Opens BaseWeb selectbox via PointerEvent+MouseEvent and clicks matching [role="option"]
+        // Opens BaseWeb selectbox via React props and clicks the matching option via React props
         function selectDropdownOption(selectIndex, targetSubstring) {
             const selects = parentDoc.querySelectorAll('[data-baseweb="select"]');
             const box = selects[selectIndex];
             if (!box) return;
 
-            const trigger = box.querySelector('[role="combobox"]') || box.querySelector('input') || box.firstElementChild || box;
-            simulateRealClick(trigger);
+            // Open dropdown by triggering React onClick on the select container and its children
+            const openTargets = [
+                box.querySelector('[role="combobox"]'),
+                box.querySelector('input'),
+                box.firstElementChild,
+                box
+            ].filter(Boolean);
+
+            for (const t of openTargets) {
+                triggerReactClick(t);
+            }
 
             let tries = 0;
             const timer = setInterval(() => {
                 tries++;
-                const options = Array.from(parentDoc.querySelectorAll('[role="listbox"] [role="option"], ul[role="listbox"] li'));
+                const options = Array.from(
+                    parentDoc.querySelectorAll('[role="listbox"] [role="option"], ul[role="listbox"] li, [data-baseweb="menu"] li')
+                );
                 if (options.length > 0) {
                     clearInterval(timer);
                     const needle = targetSubstring.toLowerCase();
                     const match = options.find(opt => (opt.innerText || "").toLowerCase().includes(needle));
                     if (match) {
                         match.scrollIntoView({ block: 'nearest' });
-                        simulateRealClick(match);
+                        // Trigger React onClick on both the <li> and its inner <div>
+                        triggerReactClick(match);
+                        if (match.firstElementChild) {
+                            triggerReactClick(match.firstElementChild);
+                        }
                     }
                     return;
                 }
-                if (tries >= 20) clearInterval(timer);
+                if (tries >= 25) clearInterval(timer);
             }, 50);
         }
 
@@ -167,7 +195,7 @@ def inject_voice_control() -> None:
                 if (/reset|restart|new match|new game/.test(sp)) {
                     for (let b of parentDoc.querySelectorAll('button')) {
                         if ((b.innerText || "").toLowerCase().includes("reset")) {
-                            simulateRealClick(b);
+                            b.click();
                             break;
                         }
                     }
@@ -176,7 +204,7 @@ def inject_voice_control() -> None:
                 else if (/csv|export|download|report/.test(sp)) {
                     for (let b of parentDoc.querySelectorAll('button, a')) {
                         if ((b.innerText || "").toLowerCase().includes("csv")) {
-                            simulateRealClick(b);
+                            b.click();
                             break;
                         }
                     }
@@ -227,7 +255,7 @@ def inject_voice_control() -> None:
                             const compactLbl = lbl.replace(/\s+/g, "");
                             const compactSp = sp.replace(/\s+/g, "");
                             if (lbl === sp || compactLbl === compactSp) {
-                                simulateRealClick(b);
+                                b.click();
                                 break;
                             }
                         }
