@@ -1,13 +1,74 @@
+import streamlit as st
 import streamlit.components.v1 as components
+
+DEFAULT_STREAMS = (
+    "Brain Training - Logical Reasoning & IQ Puzzles",
+    "Class 1 (Add & Subtract ≤ 10)",
+    "Class 2-5 (Operations & Mult/Div)",
+    "Class 6-8 (Percentages & Algebra)",
+    "Class 9-10 (Quadratics, Coord Geometry & Trig)",
+    "Inter - MPC (Calculus, Matrices & Trig)",
+    "Inter - BiPC (Genetics, pH & Bio-Calculations)",
+    "Inter - MEC / CEC (Commerce, Economics & Stats)",
+    "Entrance - EAPCET / JEE (Vectors, Limits & Complex)",
+    "Competitive - GATE (Engg Math & Aptitude)",
+    "B.Tech - CSE / IT (Discrete Math, Binary & Big-O)",
+    "B.Tech - ECE / EEE (Circuits, Signals & Laplace)",
+    "B.Tech - Mechanical (Thermo, Fluids & Mechanics)",
+    "B.Tech - Civil (Structures, Concrete & Geotech)",
+)
+
+DEFAULT_WIN_OPTIONS = (3, 5, 7, 10, 20, 50)
 
 
 def sync_voice_params(streams: tuple, win_options: tuple) -> None:
-    """Kept for backward compatibility with app.py."""
-    pass
+    """Stores streams and win options in session state."""
+    st.session_state["_voice_streams"] = tuple(streams)
+    st.session_state["_voice_win_options"] = tuple(win_options)
 
 
 def inject_voice_control() -> None:
-    """Injects a floating hands-free Google Web Speech controller without touching app.py."""
+    """Applies voice-selected stream/question query params in Python and injects the Web Speech UI."""
+    streams = st.session_state.get("_voice_streams", DEFAULT_STREAMS)
+    win_opts = st.session_state.get("_voice_win_options", DEFAULT_WIN_OPTIONS)
+
+    # 1. Read URL query params set by voice commands BEFORE app.py renders the selectboxes
+    qp = st.query_params
+    changed = False
+
+    if "v_stream" in qp:
+        try:
+            s_idx = int(qp["v_stream"])
+            if 0 <= s_idx < len(streams):
+                st.session_state.stream = streams[s_idx]
+                changed = True
+        except ValueError:
+            pass
+        del qp["v_stream"]
+
+    if "v_win" in qp:
+        try:
+            w_idx = int(qp["v_win"])
+            if 0 <= w_idx < len(win_opts):
+                st.session_state.win_threshold = win_opts[w_idx]
+                changed = True
+        except ValueError:
+            pass
+        del qp["v_win"]
+
+    # Reset current match questions cleanly if stream or match length changed
+    if changed and "seen_a" in st.session_state:
+        st.session_state.rope_pos = 0
+        st.session_state.team_a_score = 0
+        st.session_state.team_b_score = 0
+        st.session_state.q_count_a = 0
+        st.session_state.q_count_b = 0
+        st.session_state.seen_a = set()
+        st.session_state.seen_b = set()
+        st.session_state.celebrated = False
+        st.session_state.pop("prob_a", None)
+        st.session_state.pop("prob_b", None)
+
     voice_html = r"""
     <script>
     (function() {
@@ -70,7 +131,6 @@ def inject_voice_control() -> None:
         wrapper.appendChild(guide);
         wrapper.appendChild(btn);
         parentDoc.body.appendChild(wrapper);
-
         const defaultGuideHTML = guide.innerHTML;
         const SpeechRecognition = parentWin.SpeechRecognition || parentWin.webkitSpeechRecognition;
         let recognition = null;
@@ -99,85 +159,29 @@ def inject_voice_control() -> None:
         }
 
         const streamKeywords = [
-            { keys: ["brain training", "brain", "training", "iq", "logical", "reasoning", "puzzle", "puzzles"], matchText: "Brain Training" },
-            { keys: ["class 1", "1st class", "1 class"], matchText: "Class 1 (" },
-            { keys: ["class 2", "class 3", "class 4", "class 5", "2 to 5", "2-5"], matchText: "Class 2-5" },
-            { keys: ["class 6", "class 7", "class 8", "6 to 8", "6-8"], matchText: "Class 6-8" },
-            { keys: ["class 9", "class 10", "9 to 10", "9-10"], matchText: "Class 9-10" },
-            { keys: ["mpc"], matchText: "Inter - MPC" },
-            { keys: ["bipc", "by pc", "biology"], matchText: "Inter - BiPC" },
-            { keys: ["mec", "cec", "commerce"], matchText: "Inter - MEC" },
-            { keys: ["eapcet", "jee", "entrance"], matchText: "Entrance - EAPCET" },
-            { keys: ["gate"], matchText: "Competitive - GATE" },
-            { keys: ["cse", "it", "computer"], matchText: "B.Tech - CSE" },
-            { keys: ["ece", "eee", "electronics", "electrical"], matchText: "B.Tech - ECE" },
-            { keys: ["mechanical", "mech"], matchText: "B.Tech - Mechanical" },
-            { keys: ["civil"], matchText: "B.Tech - Civil" }
+            { keys: ["brain training", "brain", "training", "iq", "logical", "reasoning", "puzzle", "puzzles"], idx: 0 },
+            { keys: ["class 1", "1st class", "1 class"], idx: 1 },
+            { keys: ["class 2", "class 3", "class 4", "class 5", "2 to 5", "2-5"], idx: 2 },
+            { keys: ["class 6", "class 7", "class 8", "6 to 8", "6-8"], idx: 3 },
+            { keys: ["class 9", "class 10", "9 to 10", "9-10"], idx: 4 },
+            { keys: ["mpc"], idx: 5 },
+            { keys: ["bipc", "by pc", "biology"], idx: 6 },
+            { keys: ["mec", "cec", "commerce"], idx: 7 },
+            { keys: ["eapcet", "jee", "entrance"], idx: 8 },
+            { keys: ["gate"], idx: 9 },
+            { keys: ["cse", "it", "computer"], idx: 10 },
+            { keys: ["ece", "eee", "electronics", "electrical"], idx: 11 },
+            { keys: ["mechanical", "mech"], idx: 12 },
+            { keys: ["civil"], idx: 13 }
         ];
-        // Invokes React's internal __reactProps$ onClick/onMouseDown directly
-        function triggerReactClick(el) {
-            if (!el) return false;
-            const propsKey = Object.keys(el).find(k => k.startsWith('__reactProps$'));
-            if (propsKey && el[propsKey]) {
-                const props = el[propsKey];
-                const fakeEvent = {
-                    preventDefault: () => {},
-                    stopPropagation: () => {},
-                    target: el,
-                    currentTarget: el,
-                    button: 0
-                };
-                if (typeof props.onMouseDown === 'function') props.onMouseDown(fakeEvent);
-                if (typeof props.onClick === 'function') {
-                    props.onClick(fakeEvent);
-                    return true;
-                }
-            }
-            el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: parentWin }));
-            el.click();
-            return false;
-        }
 
-        // Opens BaseWeb selectbox via React props and clicks the matching option via React props
-        function selectDropdownOption(selectIndex, targetSubstring) {
-            const selects = parentDoc.querySelectorAll('[data-baseweb="select"]');
-            const box = selects[selectIndex];
-            if (!box) return;
+        const winOptions = new Array(3, 5, 7, 10, 20, 50);
 
-            // Open dropdown by triggering React onClick on the select container and its children
-            const openTargets = [
-                box.querySelector('[role="combobox"]'),
-                box.querySelector('input'),
-                box.firstElementChild,
-                box
-            ].filter(Boolean);
-
-            for (const t of openTargets) {
-                triggerReactClick(t);
-            }
-
-            let tries = 0;
-            const timer = setInterval(() => {
-                tries++;
-                const options = Array.from(
-                    parentDoc.querySelectorAll('[role="listbox"] [role="option"], ul[role="listbox"] li, [data-baseweb="menu"] li')
-                );
-                if (options.length > 0) {
-                    clearInterval(timer);
-                    const needle = targetSubstring.toLowerCase();
-                    const match = options.find(opt => (opt.innerText || "").toLowerCase().includes(needle));
-                    if (match) {
-                        match.scrollIntoView({ block: 'nearest' });
-                        // Trigger React onClick on both the <li> and its inner <div>
-                        triggerReactClick(match);
-                        if (match.firstElementChild) {
-                            triggerReactClick(match.firstElementChild);
-                        }
-                    }
-                    return;
-                }
-                if (tries >= 25) clearInterval(timer);
-            }, 50);
+        function applyDropdownViaUrl(paramKey, targetIdx) {
+            const url = new URL(parentWin.location.href);
+            url.searchParams.set(paramKey, targetIdx);
+            url.searchParams.set('v_auto', '1');
+            parentWin.location.href = url.toString();
         }
 
         if (SpeechRecognition) {
@@ -209,25 +213,30 @@ def inject_voice_control() -> None:
                         }
                     }
                 }
-                // 3. Questions per Team dropdown (index 1: matches "3 Questions / Team", "5 Questions / Team", etc.)
+                // 3. Questions per Team dropdown
                 else if (/question|match|round/.test(sp)) {
                     const qMatch = sp.match(/\b(3|5|7|10|20|50)\b/);
                     if (qMatch) {
-                        selectDropdownOption(1, qMatch[1] + " Questions");
+                        const qIdx = winOptions.indexOf(parseInt(qMatch[1], 10));
+                        if (qIdx !== -1) {
+                            applyDropdownViaUrl('v_win', qIdx);
+                            return;
+                        }
                     }
                 }
-                // 4. Curriculum Stream dropdown (index 0)
+                // 4. Curriculum Stream dropdown
                 else {
-                    let matchedText = null;
+                    let foundIdx = -1;
                     for (let item of streamKeywords) {
                         if (item.keys.some(k => sp.includes(k))) {
-                            matchedText = item.matchText;
+                            foundIdx = item.idx;
                             break;
                         }
                     }
 
-                    if (matchedText) {
-                        selectDropdownOption(0, matchedText);
+                    if (foundIdx !== -1) {
+                        applyDropdownViaUrl('v_stream', foundIdx);
+                        return;
                     } else {
                         // 5. Team A / Team B Answer Buttons
                         let side = "any";
@@ -300,6 +309,11 @@ def inject_voice_control() -> None:
             if (!isListening) startVoice();
             else stopVoice();
         };
+
+        // Auto-resume listening immediately after a voice-triggered dropdown switch
+        if (new URLSearchParams(parentWin.location.search).get('v_auto') === '1') {
+            setTimeout(startVoice, 350);
+        }
     })();
     </script>
     """
