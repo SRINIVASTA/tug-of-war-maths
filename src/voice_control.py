@@ -2,13 +2,13 @@ import streamlit.components.v1 as components
 
 
 def sync_voice_params(streams: tuple, win_options: tuple) -> None:
-    """Kept for backward compatibility with app.py."""
-    pass
+  """Kept for backward compatibility with app.py."""
+  pass
 
 
 def inject_voice_control() -> None:
-    """Injects a floating voice controller using ArrowDown + Enter on Streamlit selectboxes."""
-    voice_html = """
+  """Injects a floating voice controller using ArrowDown + Enter on Streamlit selectboxes."""
+  voice_html = """
     <script>
     (function() {
         const parentDoc = window.parent.document;
