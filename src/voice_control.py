@@ -33,7 +33,7 @@ def inject_voice_control() -> None:
 
         const guide = parentDoc.createElement('div');
         guide.id = 'arena-voice-guide';
-        guide.innerHTML = '💡 Say: <b>"Team A [ans]"</b> • <b>"Team B [ans]"</b> • <b>"Class 1 / MPC / GATE"</b> • <b>"10 questions"</b> • <b>"Reset"</b> • <b>"CSV"</b>';
+        guide.innerHTML = '💡 Say: <b>"Team A [ans]"</b> • <b>"Team B [ans]"</b> • <b>"Brain Training / Class 1 / MPC"</b> • <b>"5 questions"</b> • <b>"Reset"</b>';
         Object.assign(guide.style, {
             display: 'none',
             background: 'rgba(15, 23, 42, 0.94)',
@@ -77,13 +77,17 @@ def inject_voice_control() -> None:
         let isListening = false;
 
         const wordMap = {
-            "zero": "0", "one": "1", "won": "1", "two": "2", "to": "2", "too": "2",
-            "three": "3", "tree": "3", "four": "4", "for": "4", "five": "5",
-            "six": "6", "seven": "7", "eight": "8", "nine": "9", "ten": "10",
-            "eleven": "11", "twelve": "12", "thirteen": "13", "fourteen": "14",
-            "fifteen": "15", "sixteen": "16", "seventeen": "17", "eighteen": "18",
-            "nineteen": "19", "twenty": "20", "thirty": "30", "forty": "40",
-            "fifty": "50", "hundred": "100", "minus ": "-"
+            "zero": "0", "one": "1", "won": "1", "first": "1",
+            "two": "2", "to": "2", "too": "2", "second": "2",
+            "three": "3", "tree": "3", "third": "3",
+            "four": "4", "for": "4", "fourth": "4",
+            "five": "5", "fifth": "5", "fine": "5",
+            "six": "6", "seven": "7", "eight": "8", "nine": "9",
+            "ten": "10", "tenth": "10", "eleven": "11", "twelve": "12",
+            "thirteen": "13", "fourteen": "14", "fifteen": "15",
+            "sixteen": "16", "seventeen": "17", "eighteen": "18",
+            "nineteen": "19", "twenty": "20", "thirty": "30",
+            "forty": "40", "fifty": "50", "hundred": "100", "minus ": "-"
         };
 
         function normalize(text) {
@@ -96,8 +100,8 @@ def inject_voice_control() -> None:
 
         // Exact visible prefixes in STREAMS tuple (0 to 13)
         const streamKeywords = [
-            { keys: ["brain", "iq", "logical", "reasoning"], matchText: "Brain Training" },
-            { keys: ["class 1", "1st class", "first class", "class one"], matchText: "Class 1 (" },
+            { keys: ["brain training", "brain", "training", "iq", "logical", "reasoning", "puzzle", "puzzles"], matchText: "Brain Training" },
+            { keys: ["class 1", "1st class", "1 class"], matchText: "Class 1 (" },
             { keys: ["class 2", "class 3", "class 4", "class 5", "2 to 5", "2-5"], matchText: "Class 2-5" },
             { keys: ["class 6", "class 7", "class 8", "6 to 8", "6-8"], matchText: "Class 6-8" },
             { keys: ["class 9", "class 10", "9 to 10", "9-10"], matchText: "Class 9-10" },
@@ -177,8 +181,8 @@ def inject_voice_control() -> None:
                         }
                     }
                 }
-                // 3. Questions per Team dropdown (index 1: matches "3 Questions / Team", "10 Questions / Team", etc.)
-                else if (/question|match/.test(sp)) {
+                // 3. Questions per Team dropdown (index 1: matches "3 Questions / Team", "5 Questions / Team", etc.)
+                else if (/question|match|round/.test(sp)) {
                     const qMatch = sp.match(/\b(3|5|7|10|20|50)\b/);
                     if (qMatch) {
                         selectDropdownOption(1, qMatch[1] + " Questions");
