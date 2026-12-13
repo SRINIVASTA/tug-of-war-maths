@@ -111,129 +111,70 @@ def inject_voice_control() -> None:
         ];
 
         const winOptions = new Array(3, 5, 7, 10, 20, 50);
-        // Opens BaseWeb selectbox via click and clicks the matching [role="option"] directly
+        // Reliably opens BaseWeb selectbox and waits for [role="listbox"] portal to mount
         function selectDropdownOption(selectIndex, targetIndex, keywordList) {
             const selects = parentDoc.querySelectorAll('[data-baseweb="select"]');
             const box = selects[selectIndex];
-            if (!box) return;
+            if (!box) {
+                guide.innerHTML = '⚠️ Dropdown #' + selectIndex + ' not found (total: ' + selects.length + ')';
+                return;
+            }
 
-            const trigger = box.querySelector('[role="combobox"]') || box.firstElementChild || box;
-            trigger.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-            trigger.click();
+            // Trigger every interactive element inside the BaseWeb select container
+            const targets = [
+                box.querySelector('input'),
+                box.querySelector('svg'),
+                box.querySelector('[role="combobox"]'),
+                box.firstElementChild,
+                box
+            ].filter(Boolean);
 
-            setTimeout(() => {
+            for (const el of targets) {
+                if (el.focus) el.focus();
+                el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: parentWin }));
+                el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: parentWin }));
+                if (el.click) el.click();
+            }
+
+            // Poll up to 1 second (20 x 50ms) until Streamlit mounts the dropdown portal
+            let attempts = 0;
+            const poller = setInterval(() => {
+                attempts++;
                 const listboxes = parentDoc.querySelectorAll('[role="listbox"]');
                 const activeListbox = listboxes[listboxes.length - 1];
-                if (!activeListbox) return;
 
-                const options = Array.from(activeListbox.querySelectorAll('[role="option"]'));
-                if (!options.length) return;
+                if (activeListbox) {
+                    const options = Array.from(activeListbox.querySelectorAll('[role="option"]'));
+                    if (options.length > 0) {
+                        clearInterval(poller);
 
-                let chosen = null;
-                if (keywordList && keywordList.length) {
-                    chosen = options.find(opt => {
-                        const txt = (opt.innerText || "").toLowerCase();
-                        return keywordList.some(k => txt.includes(k.toLowerCase()));
-                    });
+                        let chosen = null;
+                        if (keywordList && keywordList.length) {
+                            chosen = options.find(opt => {
+                                const txt = (opt.innerText || "").toLowerCase();
+                                return keywordList.some(k => txt.includes(k.toLowerCase()));
+                            });
+                        }
+
+                        if (!chosen && options[targetIndex]) {
+                            chosen = options[targetIndex];
+                        }
+
+                        if (chosen) {
+                            chosen.scrollIntoView({ block: 'nearest' });
+                            chosen.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, view: parentWin }));
+                            chosen.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, view: parentWin }));
+                            chosen.click();
+                        }
+                        return;
+                    }
                 }
 
-                if (!chosen && options[targetIndex]) {
-                    chosen = options[targetIndex];
+                if (attempts >= 20) {
+                    clearInterval(poller);
                 }
-
-                if (chosen) {
-                    chosen.scrollIntoView({ block: 'nearest' });
-                    chosen.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
-                    chosen.click();
-                }
-            }, 180);
+            }, 50);
         }
-
-        if (SpeechRecognition) {
-            recognition = new SpeechRecognition();
-            recognition.continuous = true;
-            recognition.interimResults = false;
-            recognition.lang = 'en-IN';
-
-            recognition.onresult = (event) => {
-                const raw = event.results[event.results.length - 1][0].transcript;
-                let sp = normalize(raw);
-                guide.innerHTML = '🗣️ Heard: <b>"' + raw.trim() + '"</b>';
-
-                // 1. Reset button
-                if (/reset|restart|new match|new game/.test(sp)) {
-                    for (let b of parentDoc.querySelectorAll('button')) {
-                        if ((b.innerText || "").toLowerCase().includes("reset")) {
-                            b.click();
-                            break;
-                        }
-                    }
-                }
-                // 2. CSV Report button
-                else if (/csv|export|download|report/.test(sp)) {
-                    for (let b of parentDoc.querySelectorAll('button, a')) {
-                        if ((b.innerText || "").toLowerCase().includes("csv")) {
-                            b.click();
-                            break;
-                        }
-                    }
-                }
-                // 3. Questions per Team dropdown (index 1)
-                else if (/question|match/.test(sp)) {
-                    const qMatch = sp.match(/\b(3|5|7|10|20|50)\b/);
-                    if (qMatch) {
-                        const numStr = qMatch[1];
-                        const qIdx = winOptions.indexOf(parseInt(numStr, 10));
-                        if (qIdx !== -1) {
-                            selectDropdownOption(1, qIdx, [numStr]);
-                        }
-                    }
-                }
-                // 4. Curriculum Stream dropdown (index 0)
-                else {
-                    let foundItem = null;
-                    for (let item of streamKeywords) {
-                        if (item.keys.some(k => sp.includes(k))) {
-                            foundItem = item;
-                            break;
-                        }
-                    }
-
-                    if (foundItem) {
-                        selectDropdownOption(0, foundItem.idx, foundItem.keys);
-                    } else {
-                        // 5. Team A / Team B Answer Buttons
-                        let side = "any";
-                        if (/team a|team alpha|left|blue|team 1/.test(sp)) {
-                            side = "left";
-                            sp = sp.replace(/team a|team alpha|left|blue|team 1/g, "").trim();
-                        } else if (/team b|team omega|right|yellow|team 2/.test(sp)) {
-                            side = "right";
-                            sp = sp.replace(/team b|team omega|right|yellow|team 2/g, "").trim();
-                        }
-
-                        const half = parentWin.innerWidth / 2;
-                        for (let b of parentDoc.querySelectorAll('button')) {
-                            if (b.id === 'arena-voice-btn') continue;
-                            const lbl = (b.innerText || "").trim().toLowerCase();
-                            if (!lbl || lbl.includes("reset") || lbl.includes("csv")) continue;
-
-                            const r = b.getBoundingClientRect();
-                            if (r.width === 0 || r.height === 0) continue;
-
-                            const isLeft = (r.left + r.width / 2) < half;
-                            if (side === "left" && !isLeft) continue;
-                            if (side === "right" && isLeft) continue;
-
-                            const compactLbl = lbl.replace(/\s+/g, "");
-                            const compactSp = sp.replace(/\s+/g, "");
-                            if (lbl === sp || compactLbl === compactSp) {
-                                b.click();
-                                break;
-                            }
-                        }
-                    }
-                }
                 setTimeout(() => {
                     if (isListening) guide.innerHTML = defaultGuideHTML;
                 }, 2200);
