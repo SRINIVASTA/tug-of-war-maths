@@ -7,8 +7,8 @@ def sync_voice_params(streams: tuple, win_options: tuple) -> None:
 
 
 def inject_voice_control() -> None:
-    """Injects a floating voice controller using ArrowDown + Enter on Streamlit selectboxes."""
-    voice_html = """
+    """Injects a floating voice controller that clicks Streamlit selectbox options directly."""
+    voice_html = r"""
     <script>
     (function() {
         const parentDoc = window.parent.document;
@@ -88,12 +88,11 @@ def inject_voice_control() -> None:
         function normalize(text) {
             let s = text.toLowerCase().trim().replace(/[.,!?]/g, "");
             for (const [w, d] of Object.entries(wordMap)) {
-                s = s.replace(new RegExp("\\\\b" + w + "\\\\b", "g"), d);
+                s = s.replace(new RegExp("\\b" + w + "\\b", "g"), d);
             }
             return s;
         }
 
-        // Exact indices in STREAMS tuple (0 to 13)
         const streamKeywords = [
             { keys: ["brain", "iq", "logical", "reasoning"], idx: 0 },
             { keys: ["class 1", "1st class", "first class"], idx: 1 },
@@ -112,42 +111,42 @@ def inject_voice_control() -> None:
         ];
 
         const winOptions = new Array(3, 5, 7, 10, 20, 50);
-
-        function fireKey(el, key, keyCode) {
-            el.dispatchEvent(new KeyboardEvent('keydown', {
-                key: key,
-                code: key,
-                keyCode: keyCode,
-                which: keyCode,
-                bubbles: true,
-                cancelable: true
-            }));
-        }
-
-        // Opens BaseWeb selectbox via ArrowDown and steps to exact targetIndex + Enter
-        function selectDropdownByIndex(selectIndex, targetIndex, totalItems) {
+        // Opens BaseWeb selectbox via click and clicks the matching [role="option"] directly
+        function selectDropdownOption(selectIndex, targetIndex, keywordList) {
             const selects = parentDoc.querySelectorAll('[data-baseweb="select"]');
             const box = selects[selectIndex];
             if (!box) return;
 
-            const input = box.querySelector('input') || box.querySelector('[role="combobox"]');
-            if (!input) return;
-
-            input.focus();
-            fireKey(input, 'ArrowDown', 40);
+            const trigger = box.querySelector('[role="combobox"]') || box.firstElementChild || box;
+            trigger.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+            trigger.click();
 
             setTimeout(() => {
-                fireKey(input, 'Home', 36);
-                for (let u = 0; u < totalItems; u++) {
-                    fireKey(input, 'ArrowUp', 38);
+                const listboxes = parentDoc.querySelectorAll('[role="listbox"]');
+                const activeListbox = listboxes[listboxes.length - 1];
+                if (!activeListbox) return;
+
+                const options = Array.from(activeListbox.querySelectorAll('[role="option"]'));
+                if (!options.length) return;
+
+                let chosen = null;
+                if (keywordList && keywordList.length) {
+                    chosen = options.find(opt => {
+                        const txt = (opt.innerText || "").toLowerCase();
+                        return keywordList.some(k => txt.includes(k.toLowerCase()));
+                    });
                 }
-                for (let d = 0; d < targetIndex; d++) {
-                    fireKey(input, 'ArrowDown', 40);
+
+                if (!chosen && options[targetIndex]) {
+                    chosen = options[targetIndex];
                 }
-                setTimeout(() => {
-                    fireKey(input, 'Enter', 13);
-                }, 60);
-            }, 150);
+
+                if (chosen) {
+                    chosen.scrollIntoView({ block: 'nearest' });
+                    chosen.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }));
+                    chosen.click();
+                }
+            }, 180);
         }
 
         if (SpeechRecognition) {
@@ -181,26 +180,27 @@ def inject_voice_control() -> None:
                 }
                 // 3. Questions per Team dropdown (index 1)
                 else if (/question|match/.test(sp)) {
-                    const qMatch = sp.match(/\\b(3|5|7|10|20|50)\\b/);
+                    const qMatch = sp.match(/\b(3|5|7|10|20|50)\b/);
                     if (qMatch) {
-                        const qIdx = winOptions.indexOf(parseInt(qMatch[1], 10));
+                        const numStr = qMatch[1];
+                        const qIdx = winOptions.indexOf(parseInt(numStr, 10));
                         if (qIdx !== -1) {
-                            selectDropdownByIndex(1, qIdx, winOptions.length);
+                            selectDropdownOption(1, qIdx, [numStr]);
                         }
                     }
                 }
-                // 4. Curriculum Stream dropdown (index 0: 14 items)
+                // 4. Curriculum Stream dropdown (index 0)
                 else {
-                    let foundIdx = -1;
+                    let foundItem = null;
                     for (let item of streamKeywords) {
                         if (item.keys.some(k => sp.includes(k))) {
-                            foundIdx = item.idx;
+                            foundItem = item;
                             break;
                         }
                     }
 
-                    if (foundIdx !== -1) {
-                        selectDropdownByIndex(0, foundIdx, 14);
+                    if (foundItem) {
+                        selectDropdownOption(0, foundItem.idx, foundItem.keys);
                     } else {
                         // 5. Team A / Team B Answer Buttons
                         let side = "any";
@@ -225,8 +225,8 @@ def inject_voice_control() -> None:
                             if (side === "left" && !isLeft) continue;
                             if (side === "right" && isLeft) continue;
 
-                            const compactLbl = lbl.replace(/\\s+/g, "");
-                            const compactSp = sp.replace(/\\s+/g, "");
+                            const compactLbl = lbl.replace(/\s+/g, "");
+                            const compactSp = sp.replace(/\s+/g, "");
                             if (lbl === sp || compactLbl === compactSp) {
                                 b.click();
                                 break;
@@ -234,7 +234,6 @@ def inject_voice_control() -> None:
                         }
                     }
                 }
-
                 setTimeout(() => {
                     if (isListening) guide.innerHTML = defaultGuideHTML;
                 }, 2200);
