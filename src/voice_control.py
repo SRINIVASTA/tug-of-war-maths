@@ -16,9 +16,20 @@ def sync_voice_params(streams: tuple, win_options: tuple) -> None:
     st.session_state["_voice_win_options"] = list(win_options)
 
 
-def _parse_audio_with_gemini(audio_bytes: bytes) -> dict:
+def _get_api_key() -> str:
+    """Checks session_state password box first, then Streamlit secrets or env vars."""
+    if st.session_state.get("user_gemini_api_key"):
+        return st.session_state["user_gemini_api_key"].strip()
+    try:
+        if "GEMINI_API_KEY" in st.secrets:
+            return st.secrets["GEMINI_API_KEY"].strip()
+    except Exception:
+        pass
+    return os.environ.get("GEMINI_API_KEY", "").strip()
+
+
+def _parse_audio_with_gemini(audio_bytes: bytes, api_key: str) -> dict:
     """Uses Gemini Flash to parse spoken classroom commands into structured JSON."""
-    api_key = st.secrets.get("GEMINI_API_KEY") or os.environ.get("GEMINI_API_KEY")
     if not api_key or genai is None:
         return {}
 
@@ -37,21 +48,36 @@ def _parse_audio_with_gemini(audio_bytes: bytes) -> dict:
     Return {{}} if unclear.
     """
 
-    response = client.models.generate_content(
-        model="gemini-2.5-flash",
-        contents=[
-            types.Part.from_bytes(data=audio_bytes, mime_type="audio/wav"),
-            prompt,
-        ],
-        config=types.GenerateContentConfig(response_mime_type="application/json"),
-    )
     try:
+        response = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=[
+                types.Part.from_bytes(data=audio_bytes, mime_type="audio/wav"),
+                prompt,
+            ],
+            config=types.GenerateContentConfig(response_mime_type="application/json"),
+        )
         return json.loads(response.text)
     except Exception:
         return {}
 def inject_voice_control() -> None:
-    """Renders a native Streamlit mic input and executes parsed commands without touching app.py."""
-    audio_val = st.audio_input("🎙️ Voice Command (Stream, Questions, Team A/B Answer, Reset)", key="arena_native_mic")
+    """Renders a password box for GEMINI_API_KEY and a native mic widget without touching app.py."""
+    col_mic, col_key = st.columns([3, 1])
+
+    with col_key:
+        st.text_input(
+            "🔑 Gemini API Key",
+            type="password",
+            key="user_gemini_api_key",
+            placeholder="AIza...",
+            help="Paste your Google Gemini API key to enable voice control.",
+        )
+
+    with col_mic:
+        audio_val = st.audio_input(
+            "🎙️ Voice Command (Stream, Questions, Team A/B Answer, Reset)",
+            key="arena_native_mic",
+        )
 
     if audio_val is not None:
         audio_bytes = audio_val.getvalue()
@@ -60,14 +86,20 @@ def inject_voice_control() -> None:
 
         if curr_hash != last_hash:
             st.session_state["_last_voice_hash"] = curr_hash
-            with st.spinner("🎧 Processing voice command..."):
-                cmd = _parse_audio_with_gemini(audio_bytes)
+            api_key = _get_api_key()
 
-            if not cmd:
-                st.toast("⚠️ Could not understand voice command or missing GEMINI_API_KEY.", icon="🎙️")
+            if not api_key:
+                st.toast("⚠️ Please enter your Gemini API Key in the password box first.", icon="🔑")
                 return
 
-            # 1. Update any matching session_state keys for stream or win threshold
+            with st.spinner("🎧 Processing voice command..."):
+                cmd = _parse_audio_with_gemini(audio_bytes, api_key)
+
+            if not cmd:
+                st.toast("⚠️ Could not understand voice command or invalid API key.", icon="🎙️")
+                return
+
+            # 1. Update matching session_state keys for stream or win threshold
             if "stream_index" in cmd:
                 streams = st.session_state.get("_voice_streams", [])
                 idx = cmd["stream_index"]
