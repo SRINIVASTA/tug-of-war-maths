@@ -2,13 +2,13 @@ import streamlit.components.v1 as components
 
 
 def sync_voice_params(streams: tuple, win_options: tuple) -> None:
-  """Kept for backward compatibility with app.py."""
-  pass
+    """Kept for backward compatibility with app.py."""
+    pass
 
 
 def inject_voice_control() -> None:
-  """Injects a floating voice controller using ArrowDown + Enter on Streamlit selectboxes."""
-  voice_html = """
+    """Injects a floating voice controller using ArrowDown + Enter on Streamlit selectboxes."""
+    voice_html = """
     <script>
     (function() {
         const parentDoc = window.parent.document;
@@ -111,7 +111,7 @@ def inject_voice_control() -> None:
             { keys: ["civil"], idx: 13 }
         ];
 
-        const winOptions =;
+        const winOptions = new Array(3, 5, 7, 10, 20, 50);
 
         function fireKey(el, key, keyCode) {
             el.dispatchEvent(new KeyboardEvent('keydown', {
@@ -134,16 +134,13 @@ def inject_voice_control() -> None:
             if (!input) return;
 
             input.focus();
-            // Step 1: Open the menu with ArrowDown
             fireKey(input, 'ArrowDown', 40);
 
             setTimeout(() => {
-                // Step 2: Reset highlight to index 0 using Home key (or ArrowUp loop)
                 fireKey(input, 'Home', 36);
                 for (let u = 0; u < totalItems; u++) {
                     fireKey(input, 'ArrowUp', 38);
                 }
-                // Step 3: Step down to targetIndex and press Enter
                 for (let d = 0; d < targetIndex; d++) {
                     fireKey(input, 'ArrowDown', 40);
                 }
@@ -182,7 +179,7 @@ def inject_voice_control() -> None:
                         }
                     }
                 }
-                // 3. Questions per Team dropdown (index 1:)
+                // 3. Questions per Team dropdown (index 1)
                 else if (/question|match/.test(sp)) {
                     const qMatch = sp.match(/\\b(3|5|7|10|20|50)\\b/);
                     if (qMatch) {
