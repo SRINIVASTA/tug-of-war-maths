@@ -6,8 +6,29 @@ import streamlit.components.v1 as components
 try:
     from google import genai
     from google.genai import types
+    HAS_GENAI = True
 except ImportError:
     genai = None
+    HAS_GENAI = False
+
+DEFAULT_STREAMS = (
+    "Brain Training - Logical Reasoning & IQ Puzzles",
+    "Class 1 (Add & Subtract ≤ 10)",
+    "Class 2-5 (Operations & Mult/Div)",
+    "Class 6-8 (Percentages & Algebra)",
+    "Class 9-10 (Quadratics, Coord Geometry & Trig)",
+    "Inter - MPC (Calculus, Matrices & Trig)",
+    "Inter - BiPC (Genetics, pH & Bio-Calculations)",
+    "Inter - MEC / CEC (Commerce, Economics & Stats)",
+    "Entrance - EAPCET / JEE (Vectors, Limits & Complex)",
+    "Competitive - GATE (Engg Math & Aptitude)",
+    "B.Tech - CSE / IT (Discrete Math, Binary & Big-O)",
+    "B.Tech - ECE / EEE (Circuits, Signals & Laplace)",
+    "B.Tech - Mechanical (Thermo, Fluids & Mechanics)",
+    "B.Tech - Civil (Structures, Concrete & Geotech)",
+)
+
+DEFAULT_WIN_OPTIONS = (3, 5, 7, 10, 20, 50)
 
 
 def sync_voice_params(streams: tuple, win_options: tuple) -> None:
@@ -28,14 +49,16 @@ def _get_api_key() -> str:
     return os.environ.get("GEMINI_API_KEY", "").strip()
 
 
-def _parse_audio_with_gemini(audio_bytes: bytes, api_key: str) -> dict:
+def _parse_audio_with_gemini(audio_bytes: bytes, api_key: str) -> tuple[dict, str]:
     """Uses Gemini Flash to parse spoken classroom commands into structured JSON."""
-    if not api_key or genai is None:
-        return {}
+    if not HAS_GENAI:
+        return {}, "google-genai package is not installed"
+    if not api_key:
+        return {}, "API key is empty"
 
     client = genai.Client(api_key=api_key)
-    streams = st.session_state.get("_voice_streams", [])
-    win_opts = st.session_state.get("_voice_win_options", [3, 5, 7, 10, 20, 50])
+    streams = st.session_state.get("_voice_streams", list(DEFAULT_STREAMS))
+    win_opts = st.session_state.get("_voice_win_options", list(DEFAULT_WIN_OPTIONS))
 
     prompt = f"""
     Listen to this voice command from a maths/engineering quiz game.
@@ -57,9 +80,9 @@ def _parse_audio_with_gemini(audio_bytes: bytes, api_key: str) -> dict:
             ],
             config=types.GenerateContentConfig(response_mime_type="application/json"),
         )
-        return json.loads(response.text)
-    except Exception:
-        return {}
+        return json.loads(response.text), ""
+    except Exception as e:
+        return {}, str(e)
 def inject_voice_control() -> None:
     """Renders a password box for GEMINI_API_KEY and a native mic widget without touching app.py."""
     col_mic, col_key = st.columns([3, 1])
@@ -93,36 +116,60 @@ def inject_voice_control() -> None:
                 return
 
             with st.spinner("🎧 Processing voice command..."):
-                cmd = _parse_audio_with_gemini(audio_bytes, api_key)
+                cmd, err = _parse_audio_with_gemini(audio_bytes, api_key)
 
-            if not cmd:
-                st.toast("⚠️ Could not understand voice command or invalid API key.", icon="🎙️")
+            if err:
+                st.toast(f"⚠️ Voice Error: {err}", icon="🎙️")
                 return
 
-            # 1. Update matching session_state keys for stream or win threshold
+            if not cmd:
+                st.toast("⚠️ Could not understand voice command.", icon="🎙️")
+                return
+
+            # 1. Directly update st.session_state.stream (read by app.py's selectbox index)
             if "stream_index" in cmd:
-                streams = st.session_state.get("_voice_streams", [])
+                streams = st.session_state.get("_voice_streams", list(DEFAULT_STREAMS))
                 idx = cmd["stream_index"]
                 if 0 <= idx < len(streams):
                     target_stream = streams[idx]
-                    for k, v in list(st.session_state.items()):
-                        if v in streams and k != "_voice_streams":
-                            st.session_state[k] = target_stream
+                    st.session_state.stream = target_stream
+                    # Also reset match state cleanly if already initialized
+                    if "seen_a" in st.session_state:
+                        st.session_state.rope_pos = 0
+                        st.session_state.team_a_score = 0
+                        st.session_state.team_b_score = 0
+                        st.session_state.q_count_a = 0
+                        st.session_state.q_count_b = 0
+                        st.session_state.seen_a = set()
+                        st.session_state.seen_b = set()
+                        st.session_state.celebrated = False
+                        del st.session_state["prob_a"]
+                        del st.session_state["prob_b"]
                     st.toast(f"✅ Switched stream to {target_stream}", icon="🎙️")
                     st.rerun()
 
+            # 2. Directly update st.session_state.win_threshold (read by app.py's selectbox index)
             elif "win_index" in cmd:
-                win_opts = st.session_state.get("_voice_win_options", [3, 5, 7, 10, 20, 50])
+                win_opts = st.session_state.get("_voice_win_options", list(DEFAULT_WIN_OPTIONS))
                 idx = cmd["win_index"]
                 if 0 <= idx < len(win_opts):
                     target_win = win_opts[idx]
-                    for k, v in list(st.session_state.items()):
-                        if v in win_opts and k != "_voice_win_options" and not isinstance(v, bool):
-                            st.session_state[k] = target_win
+                    st.session_state.win_threshold = target_win
+                    if "seen_a" in st.session_state:
+                        st.session_state.rope_pos = 0
+                        st.session_state.team_a_score = 0
+                        st.session_state.team_b_score = 0
+                        st.session_state.q_count_a = 0
+                        st.session_state.q_count_b = 0
+                        st.session_state.seen_a = set()
+                        st.session_state.seen_b = set()
+                        st.session_state.celebrated = False
+                        del st.session_state["prob_a"]
+                        del st.session_state["prob_b"]
                     st.toast(f"✅ Set match to {target_win} questions", icon="🎙️")
                     st.rerun()
 
-            # 2. Click Reset, CSV, or Team A/B answer buttons
+            # 3. Click Reset, CSV, or Team A/B answer buttons
             else:
                 payload = json.dumps(cmd)
                 components.html(f"""
