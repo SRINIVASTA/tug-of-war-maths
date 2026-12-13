@@ -49,12 +49,12 @@ def _get_api_key() -> str:
     return os.environ.get("GEMINI_API_KEY", "").strip()
 
 
-def _parse_audio_with_gemini(audio_bytes: bytes, api_key: str) -> tuple[dict, str]:
+def _parse_audio_with_gemini(audio_bytes: bytes, mime_type: str, api_key: str) -> tuple[dict, str]:
     """Uses Gemini Flash to parse spoken classroom commands into structured JSON."""
     if not HAS_GENAI:
-        return {}, "google-genai package is not installed"
+        return {}, "google-genai is not installed. Reboot app after updating requirements.txt."
     if not api_key:
-        return {}, "API key is empty"
+        return {}, "Enter your Gemini API Key in the password box first."
 
     client = genai.Client(api_key=api_key)
     streams = st.session_state.get("_voice_streams", list(DEFAULT_STREAMS))
@@ -68,14 +68,16 @@ def _parse_audio_with_gemini(audio_bytes: bytes, api_key: str) -> tuple[dict, st
     - {{"team": "A" or "B", "answer": "<spoken answer>"}} if they are answering a question for Team A (left) or Team B (right)
     - {{"action": "reset"}} if they said reset/restart/new match
     - {{"action": "csv"}} if they said csv/export/download report
-    Return {{}} if unclear.
+    Return {{"heard": "<transcript>"}} if unclear.
     """
+
+    safe_mime = mime_type if mime_type else "audio/wav"
 
     try:
         response = client.models.generate_content(
             model="gemini-2.5-flash",
             contents=[
-                types.Part.from_bytes(data=audio_bytes, mime_type="audio/wav"),
+                types.Part.from_bytes(data=audio_bytes, mime_type=safe_mime),
                 prompt,
             ],
             config=types.GenerateContentConfig(response_mime_type="application/json"),
@@ -102,38 +104,35 @@ def inject_voice_control() -> None:
             key="arena_native_mic",
         )
 
+    if "_voice_status" in st.session_state and st.session_state["_voice_status"]:
+        st.caption(st.session_state["_voice_status"])
+
     if audio_val is not None:
         audio_bytes = audio_val.getvalue()
-        last_hash = st.session_state.get("_last_voice_hash")
         curr_hash = hash(audio_bytes)
 
-        if curr_hash != last_hash:
+        if curr_hash != st.session_state.get("_last_voice_hash"):
             st.session_state["_last_voice_hash"] = curr_hash
             api_key = _get_api_key()
-
-            if not api_key:
-                st.toast("⚠️ Please enter your Gemini API Key in the password box first.", icon="🔑")
-                return
+            mime_type = getattr(audio_val, "type", "audio/wav")
 
             with st.spinner("🎧 Processing voice command..."):
-                cmd, err = _parse_audio_with_gemini(audio_bytes, api_key)
+                cmd, err = _parse_audio_with_gemini(audio_bytes, mime_type, api_key)
 
             if err:
-                st.toast(f"⚠️ Voice Error: {err}", icon="🎙️")
+                st.session_state["_voice_status"] = f"❌ {err}"
+                st.error(f"❌ {err}")
                 return
 
-            if not cmd:
-                st.toast("⚠️ Could not understand voice command.", icon="🎙️")
-                return
+            st.session_state["_voice_status"] = f"🗣️ Voice Command: `{cmd}`"
 
-            # 1. Directly update st.session_state.stream (read by app.py's selectbox index)
+            # 1. Directly update st.session_state.stream
             if "stream_index" in cmd:
                 streams = st.session_state.get("_voice_streams", list(DEFAULT_STREAMS))
-                idx = cmd["stream_index"]
+                idx = int(cmd["stream_index"])
                 if 0 <= idx < len(streams):
                     target_stream = streams[idx]
                     st.session_state.stream = target_stream
-                    # Also reset match state cleanly if already initialized
                     if "seen_a" in st.session_state:
                         st.session_state.rope_pos = 0
                         st.session_state.team_a_score = 0
@@ -143,15 +142,14 @@ def inject_voice_control() -> None:
                         st.session_state.seen_a = set()
                         st.session_state.seen_b = set()
                         st.session_state.celebrated = False
-                        del st.session_state["prob_a"]
-                        del st.session_state["prob_b"]
-                    st.toast(f"✅ Switched stream to {target_stream}", icon="🎙️")
+                        st.session_state.pop("prob_a", None)
+                        st.session_state.pop("prob_b", None)
                     st.rerun()
 
-            # 2. Directly update st.session_state.win_threshold (read by app.py's selectbox index)
+            # 2. Directly update st.session_state.win_threshold
             elif "win_index" in cmd:
                 win_opts = st.session_state.get("_voice_win_options", list(DEFAULT_WIN_OPTIONS))
-                idx = cmd["win_index"]
+                idx = int(cmd["win_index"])
                 if 0 <= idx < len(win_opts):
                     target_win = win_opts[idx]
                     st.session_state.win_threshold = target_win
@@ -164,9 +162,8 @@ def inject_voice_control() -> None:
                         st.session_state.seen_a = set()
                         st.session_state.seen_b = set()
                         st.session_state.celebrated = False
-                        del st.session_state["prob_a"]
-                        del st.session_state["prob_b"]
-                    st.toast(f"✅ Set match to {target_win} questions", icon="🎙️")
+                        st.session_state.pop("prob_a", None)
+                        st.session_state.pop("prob_b", None)
                     st.rerun()
 
             # 3. Click Reset, CSV, or Team A/B answer buttons
