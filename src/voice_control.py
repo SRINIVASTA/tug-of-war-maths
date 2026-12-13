@@ -1,202 +1,274 @@
-import json
-import os
-import streamlit as st
 import streamlit.components.v1 as components
-
-try:
-    from google import genai
-    from google.genai import types
-    HAS_GENAI = True
-except ImportError:
-    genai = None
-    HAS_GENAI = False
-
-DEFAULT_STREAMS = (
-    "Brain Training - Logical Reasoning & IQ Puzzles",
-    "Class 1 (Add & Subtract ≤ 10)",
-    "Class 2-5 (Operations & Mult/Div)",
-    "Class 6-8 (Percentages & Algebra)",
-    "Class 9-10 (Quadratics, Coord Geometry & Trig)",
-    "Inter - MPC (Calculus, Matrices & Trig)",
-    "Inter - BiPC (Genetics, pH & Bio-Calculations)",
-    "Inter - MEC / CEC (Commerce, Economics & Stats)",
-    "Entrance - EAPCET / JEE (Vectors, Limits & Complex)",
-    "Competitive - GATE (Engg Math & Aptitude)",
-    "B.Tech - CSE / IT (Discrete Math, Binary & Big-O)",
-    "B.Tech - ECE / EEE (Circuits, Signals & Laplace)",
-    "B.Tech - Mechanical (Thermo, Fluids & Mechanics)",
-    "B.Tech - Civil (Structures, Concrete & Geotech)",
-)
-
-DEFAULT_WIN_OPTIONS = (3, 5, 7, 10, 20, 50)
 
 
 def sync_voice_params(streams: tuple, win_options: tuple) -> None:
-    """Stores available streams and win options for Python-side voice matching."""
-    st.session_state["_voice_streams"] = list(streams)
-    st.session_state["_voice_win_options"] = list(win_options)
+    """Kept for backward compatibility with app.py."""
+    pass
 
 
-def _get_api_key() -> str:
-    """Checks session_state password box first, then Streamlit secrets or env vars."""
-    if st.session_state.get("user_gemini_api_key"):
-        return st.session_state["user_gemini_api_key"].strip()
-    try:
-        if "GEMINI_API_KEY" in st.secrets:
-            return st.secrets["GEMINI_API_KEY"].strip()
-    except Exception:
-        pass
-    return os.environ.get("GEMINI_API_KEY", "").strip()
-
-
-def _parse_audio_with_gemini(audio_bytes: bytes, mime_type: str, api_key: str) -> tuple[dict, str]:
-    """Uses Gemini Flash to parse spoken classroom commands into structured JSON."""
-    if not HAS_GENAI:
-        return {}, "google-genai is not installed. Reboot app after updating requirements.txt."
-    if not api_key:
-        return {}, "Enter your Gemini API Key in the password box first."
-
-    client = genai.Client(api_key=api_key)
-    streams = st.session_state.get("_voice_streams", list(DEFAULT_STREAMS))
-    win_opts = st.session_state.get("_voice_win_options", list(DEFAULT_WIN_OPTIONS))
-
-    prompt = f"""
-    Listen to this voice command from a maths/engineering quiz game.
-    Return ONLY a valid JSON object with one of these keys:
-    - {{"stream_index": <int 0 to {len(streams)-1}>}} if they named a curriculum stream from {streams}
-    - {{"win_index": <int 0 to {len(win_opts)-1}>}} if they asked for a number of questions from {win_opts}
-    - {{"team": "A" or "B", "answer": "<spoken answer>"}} if they are answering a question for Team A (left) or Team B (right)
-    - {{"action": "reset"}} if they said reset/restart/new match
-    - {{"action": "csv"}} if they said csv/export/download report
-    Return {{"heard": "<transcript>"}} if unclear.
-    """
-
-    safe_mime = mime_type if mime_type else "audio/wav"
-
-    try:
-        response = client.models.generate_content(
-            model="gemini-2.5-flash",
-            contents=[
-                types.Part.from_bytes(data=audio_bytes, mime_type=safe_mime),
-                prompt,
-            ],
-            config=types.GenerateContentConfig(response_mime_type="application/json"),
-        )
-        return json.loads(response.text), ""
-    except Exception as e:
-        return {}, str(e)
 def inject_voice_control() -> None:
-    """Renders a password box for GEMINI_API_KEY and a native mic widget without touching app.py."""
-    col_mic, col_key = st.columns([3, 1])
+    """Injects a floating hands-free Google Web Speech controller without touching app.py."""
+    voice_html = r"""
+    <script>
+    (function() {
+        const parentDoc = window.parent.document;
+        const parentWin = window.parent;
 
-    with col_key:
-        st.text_input(
-            "🔑 Gemini API Key",
-            type="password",
-            key="user_gemini_api_key",
-            placeholder="AIza...",
-            help="Paste your Google Gemini API key to enable voice control.",
-        )
+        if (parentDoc.getElementById('arena-voice-wrapper')) return;
 
-    with col_mic:
-        audio_val = st.audio_input(
-            "🎙️ Voice Command (Stream, Questions, Team A/B Answer, Reset)",
-            key="arena_native_mic",
-        )
+        const wrapper = parentDoc.createElement('div');
+        wrapper.id = 'arena-voice-wrapper';
+        Object.assign(wrapper.style, {
+            position: 'fixed',
+            bottom: '42px',
+            right: '12px',
+            left: '12px',
+            zIndex: '999999',
+            display: 'flex',
+            justifyContent: 'flex-end',
+            alignItems: 'center',
+            gap: '8px',
+            pointerEvents: 'none'
+        });
 
-    if "_voice_status" in st.session_state and st.session_state["_voice_status"]:
-        st.caption(st.session_state["_voice_status"])
+        const guide = parentDoc.createElement('div');
+        guide.id = 'arena-voice-guide';
+        guide.innerHTML = '💡 Say: <b>"Team A [ans]"</b> • <b>"Team B [ans]"</b> • <b>"Class 1 / MPC / GATE"</b> • <b>"10 questions"</b> • <b>"Reset"</b> • <b>"CSV"</b>';
+        Object.assign(guide.style, {
+            display: 'none',
+            background: 'rgba(15, 23, 42, 0.94)',
+            color: '#e2e8f0',
+            border: '1px solid #38bdf8',
+            borderRadius: '50px',
+            padding: '6px 14px',
+            fontSize: '12px',
+            boxShadow: '0 4px 14px rgba(0,0,0,0.55)',
+            pointerEvents: 'auto',
+            maxWidth: '75vw',
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis'
+        });
 
-    if audio_val is not None:
-        audio_bytes = audio_val.getvalue()
-        curr_hash = hash(audio_bytes)
+        const btn = parentDoc.createElement('button');
+        btn.id = 'arena-voice-btn';
+        btn.innerText = '🎙️ Voice: OFF';
+        Object.assign(btn.style, {
+            background: '#1e293b',
+            color: '#f8fafc',
+            border: '2px solid #38bdf8',
+            borderRadius: '50px',
+            padding: '7px 14px',
+            fontWeight: '700',
+            fontSize: '12px',
+            cursor: 'pointer',
+            boxShadow: '0 4px 14px rgba(0,0,0,0.55)',
+            pointerEvents: 'auto',
+            flexShrink: '0'
+        });
 
-        if curr_hash != st.session_state.get("_last_voice_hash"):
-            st.session_state["_last_voice_hash"] = curr_hash
-            api_key = _get_api_key()
-            mime_type = getattr(audio_val, "type", "audio/wav")
+        wrapper.appendChild(guide);
+        wrapper.appendChild(btn);
+        parentDoc.body.appendChild(wrapper);
 
-            with st.spinner("🎧 Processing voice command..."):
-                cmd, err = _parse_audio_with_gemini(audio_bytes, mime_type, api_key)
+        const defaultGuideHTML = guide.innerHTML;
+        const SpeechRecognition = parentWin.SpeechRecognition || parentWin.webkitSpeechRecognition;
+        let recognition = null;
+        let isListening = false;
 
-            if err:
-                st.session_state["_voice_status"] = f"❌ {err}"
-                st.error(f"❌ {err}")
-                return
+        const wordMap = {
+            "zero": "0", "one": "1", "won": "1", "two": "2", "to": "2", "too": "2",
+            "three": "3", "tree": "3", "four": "4", "for": "4", "five": "5",
+            "six": "6", "seven": "7", "eight": "8", "nine": "9", "ten": "10",
+            "eleven": "11", "twelve": "12", "thirteen": "13", "fourteen": "14",
+            "fifteen": "15", "sixteen": "16", "seventeen": "17", "eighteen": "18",
+            "nineteen": "19", "twenty": "20", "thirty": "30", "forty": "40",
+            "fifty": "50", "hundred": "100", "minus ": "-"
+        };
 
-            st.session_state["_voice_status"] = f"🗣️ Voice Command: `{cmd}`"
+        function normalize(text) {
+            let s = text.toLowerCase().trim().replace(/[.,!?]/g, "");
+            for (const [w, d] of Object.entries(wordMap)) {
+                s = s.replace(new RegExp("\\b" + w + "\\b", "g"), d);
+            }
+            return s;
+        }
 
-            # 1. Directly update st.session_state.stream
-            if "stream_index" in cmd:
-                streams = st.session_state.get("_voice_streams", list(DEFAULT_STREAMS))
-                idx = int(cmd["stream_index"])
-                if 0 <= idx < len(streams):
-                    target_stream = streams[idx]
-                    st.session_state.stream = target_stream
-                    if "seen_a" in st.session_state:
-                        st.session_state.rope_pos = 0
-                        st.session_state.team_a_score = 0
-                        st.session_state.team_b_score = 0
-                        st.session_state.q_count_a = 0
-                        st.session_state.q_count_b = 0
-                        st.session_state.seen_a = set()
-                        st.session_state.seen_b = set()
-                        st.session_state.celebrated = False
-                        st.session_state.pop("prob_a", None)
-                        st.session_state.pop("prob_b", None)
-                    st.rerun()
+        // Exact visible prefixes in STREAMS tuple (0 to 13)
+        const streamKeywords = [
+            { keys: ["brain", "iq", "logical", "reasoning"], matchText: "Brain Training" },
+            { keys: ["class 1", "1st class", "first class", "class one"], matchText: "Class 1 (" },
+            { keys: ["class 2", "class 3", "class 4", "class 5", "2 to 5", "2-5"], matchText: "Class 2-5" },
+            { keys: ["class 6", "class 7", "class 8", "6 to 8", "6-8"], matchText: "Class 6-8" },
+            { keys: ["class 9", "class 10", "9 to 10", "9-10"], matchText: "Class 9-10" },
+            { keys: ["mpc"], matchText: "Inter - MPC" },
+            { keys: ["bipc", "by pc", "biology"], matchText: "Inter - BiPC" },
+            { keys: ["mec", "cec", "commerce"], matchText: "Inter - MEC" },
+            { keys: ["eapcet", "jee", "entrance"], matchText: "Entrance - EAPCET" },
+            { keys: ["gate"], matchText: "Competitive - GATE" },
+            { keys: ["cse", "it", "computer"], matchText: "B.Tech - CSE" },
+            { keys: ["ece", "eee", "electronics", "electrical"], matchText: "B.Tech - ECE" },
+            { keys: ["mechanical", "mech"], matchText: "B.Tech - Mechanical" },
+            { keys: ["civil"], matchText: "B.Tech - Civil" }
+        ];
+        function simulateRealClick(el) {
+            if (!el) return;
+            const opts = { bubbles: true, cancelable: true, view: parentWin, button: 0 };
+            el.dispatchEvent(new PointerEvent('pointerdown', opts));
+            el.dispatchEvent(new MouseEvent('mousedown', opts));
+            el.dispatchEvent(new PointerEvent('pointerup', opts));
+            el.dispatchEvent(new MouseEvent('mouseup', opts));
+            el.click();
+        }
 
-            # 2. Directly update st.session_state.win_threshold
-            elif "win_index" in cmd:
-                win_opts = st.session_state.get("_voice_win_options", list(DEFAULT_WIN_OPTIONS))
-                idx = int(cmd["win_index"])
-                if 0 <= idx < len(win_opts):
-                    target_win = win_opts[idx]
-                    st.session_state.win_threshold = target_win
-                    if "seen_a" in st.session_state:
-                        st.session_state.rope_pos = 0
-                        st.session_state.team_a_score = 0
-                        st.session_state.team_b_score = 0
-                        st.session_state.q_count_a = 0
-                        st.session_state.q_count_b = 0
-                        st.session_state.seen_a = set()
-                        st.session_state.seen_b = set()
-                        st.session_state.celebrated = False
-                        st.session_state.pop("prob_a", None)
-                        st.session_state.pop("prob_b", None)
-                    st.rerun()
+        // Opens BaseWeb selectbox via PointerEvent+MouseEvent and clicks matching [role="option"]
+        function selectDropdownOption(selectIndex, targetSubstring) {
+            const selects = parentDoc.querySelectorAll('[data-baseweb="select"]');
+            const box = selects[selectIndex];
+            if (!box) return;
 
-            # 3. Click Reset, CSV, or Team A/B answer buttons
-            else:
-                payload = json.dumps(cmd)
-                components.html(f"""
-                <script>
-                (function() {{
-                    const cmd = {payload};
-                    const doc = window.parent.document;
-                    const half = window.parent.innerWidth / 2;
+            const trigger = box.querySelector('[role="combobox"]') || box.querySelector('input') || box.firstElementChild || box;
+            simulateRealClick(trigger);
 
-                    if (cmd.action === "reset") {{
-                        for (let b of doc.querySelectorAll('button')) {{
-                            if ((b.innerText || "").toLowerCase().includes("reset")) {{ b.click(); break; }}
-                        }}
-                    }} else if (cmd.action === "csv") {{
-                        for (let b of doc.querySelectorAll('button, a')) {{
-                            if ((b.innerText || "").toLowerCase().includes("csv")) {{ b.click(); break; }}
-                        }}
-                    }} else if (cmd.team && cmd.answer) {{
-                        const target = String(cmd.answer).trim().toLowerCase().replace(/\\s+/g, "");
-                        for (let b of doc.querySelectorAll('button')) {{
-                            const lbl = (b.innerText || "").trim().toLowerCase().replace(/\\s+/g, "");
+            let tries = 0;
+            const timer = setInterval(() => {
+                tries++;
+                const options = Array.from(parentDoc.querySelectorAll('[role="listbox"] [role="option"], ul[role="listbox"] li'));
+                if (options.length > 0) {
+                    clearInterval(timer);
+                    const needle = targetSubstring.toLowerCase();
+                    const match = options.find(opt => (opt.innerText || "").toLowerCase().includes(needle));
+                    if (match) {
+                        match.scrollIntoView({ block: 'nearest' });
+                        simulateRealClick(match);
+                    }
+                    return;
+                }
+                if (tries >= 20) clearInterval(timer);
+            }, 50);
+        }
+
+        if (SpeechRecognition) {
+            recognition = new SpeechRecognition();
+            recognition.continuous = true;
+            recognition.interimResults = false;
+            recognition.lang = 'en-IN';
+
+            recognition.onresult = (event) => {
+                const raw = event.results[event.results.length - 1][0].transcript;
+                let sp = normalize(raw);
+                guide.innerHTML = '🗣️ Heard: <b>"' + raw.trim() + '"</b>';
+
+                // 1. Reset button
+                if (/reset|restart|new match|new game/.test(sp)) {
+                    for (let b of parentDoc.querySelectorAll('button')) {
+                        if ((b.innerText || "").toLowerCase().includes("reset")) {
+                            simulateRealClick(b);
+                            break;
+                        }
+                    }
+                }
+                // 2. CSV Report button
+                else if (/csv|export|download|report/.test(sp)) {
+                    for (let b of parentDoc.querySelectorAll('button, a')) {
+                        if ((b.innerText || "").toLowerCase().includes("csv")) {
+                            simulateRealClick(b);
+                            break;
+                        }
+                    }
+                }
+                // 3. Questions per Team dropdown (index 1: matches "3 Questions / Team", "10 Questions / Team", etc.)
+                else if (/question|match/.test(sp)) {
+                    const qMatch = sp.match(/\b(3|5|7|10|20|50)\b/);
+                    if (qMatch) {
+                        selectDropdownOption(1, qMatch[1] + " Questions");
+                    }
+                }
+                // 4. Curriculum Stream dropdown (index 0)
+                else {
+                    let matchedText = null;
+                    for (let item of streamKeywords) {
+                        if (item.keys.some(k => sp.includes(k))) {
+                            matchedText = item.matchText;
+                            break;
+                        }
+                    }
+
+                    if (matchedText) {
+                        selectDropdownOption(0, matchedText);
+                    } else {
+                        // 5. Team A / Team B Answer Buttons
+                        let side = "any";
+                        if (/team a|team alpha|left|blue|team 1/.test(sp)) {
+                            side = "left";
+                            sp = sp.replace(/team a|team alpha|left|blue|team 1/g, "").trim();
+                        } else if (/team b|team omega|right|yellow|team 2/.test(sp)) {
+                            side = "right";
+                            sp = sp.replace(/team b|team omega|right|yellow|team 2/g, "").trim();
+                        }
+
+                        const half = parentWin.innerWidth / 2;
+                        for (let b of parentDoc.querySelectorAll('button')) {
+                            if (b.id === 'arena-voice-btn') continue;
+                            const lbl = (b.innerText || "").trim().toLowerCase();
                             if (!lbl || lbl.includes("reset") || lbl.includes("csv")) continue;
+
                             const r = b.getBoundingClientRect();
                             if (r.width === 0 || r.height === 0) continue;
+
                             const isLeft = (r.left + r.width / 2) < half;
-                            if (cmd.team === "A" && !isLeft) continue;
-                            if (cmd.team === "B" && isLeft) continue;
-                            if (lbl === target || lbl.includes(target)) {{ b.click(); break; }}
-                        }}
-                    }}
-                }})();
-                </script>
-                """, height=0, width=0)
+                            if (side === "left" && !isLeft) continue;
+                            if (side === "right" && isLeft) continue;
+
+                            const compactLbl = lbl.replace(/\s+/g, "");
+                            const compactSp = sp.replace(/\s+/g, "");
+                            if (lbl === sp || compactLbl === compactSp) {
+                                simulateRealClick(b);
+                                break;
+                            }
+                        }
+                    }
+                }
+                setTimeout(() => {
+                    if (isListening) guide.innerHTML = defaultGuideHTML;
+                }, 2200);
+            };
+
+            recognition.onend = () => {
+                if (isListening) {
+                    try { recognition.start(); } catch (e) {}
+                }
+            };
+        }
+
+        function startVoice() {
+            if (!recognition) {
+                alert("Please open in Google Chrome, Edge, or Safari to use Voice Mode.");
+                return;
+            }
+            isListening = true;
+            try { recognition.start(); } catch (e) {}
+            btn.style.background = '#059669';
+            btn.style.borderColor = '#34d399';
+            btn.innerText = '🎙️ Listening...';
+            guide.style.display = 'block';
+            guide.innerHTML = defaultGuideHTML;
+        }
+
+        function stopVoice() {
+            isListening = false;
+            if (recognition) recognition.stop();
+            btn.style.background = '#1e293b';
+            btn.style.borderColor = '#38bdf8';
+            btn.innerText = '🎙️ Voice: OFF';
+            guide.style.display = 'none';
+        }
+
+        btn.onclick = () => {
+            if (!isListening) startVoice();
+            else stopVoice();
+        };
+    })();
+    </script>
+    """
+    components.html(voice_html, height=0, width=0)
