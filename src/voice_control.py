@@ -28,7 +28,7 @@ def sync_voice_params(streams: tuple, win_options: tuple) -> None:
 
 
 def inject_voice_control() -> None:
-    """Injects the continuous Web Speech API voice controller into the parent Streamlit DOM."""
+    """Injects continuous Web Speech recognition + spoken audio feedback into the parent DOM."""
     voice_html = r"""
     <script>
     (function() {
@@ -54,7 +54,7 @@ def inject_voice_control() -> None:
 
         const guide = parentDoc.createElement('div');
         guide.id = 'arena-voice-guide';
-        guide.innerHTML = '💡 Say: <b>"Team A answer [ans]"</b> • <b>"Team B answer [ans]"</b> • <b>"Select MPC / GATE"</b> • <b>"Select 10 questions"</b> • <b>"Reset"</b>';
+        guide.innerHTML = '💡 Say: <b>"Team A 150"</b> • <b>"Team B answer -5"</b> • <b>"Select GATE"</b> • <b>"Select 10 questions"</b> • <b>"Reset"</b>';
         Object.assign(guide.style, {
             display: 'none',
             background: 'rgba(15, 23, 42, 0.94)',
@@ -91,10 +91,22 @@ def inject_voice_control() -> None:
         wrapper.appendChild(guide);
         wrapper.appendChild(btn);
         parentDoc.body.appendChild(wrapper);
+
         const defaultGuideHTML = guide.innerHTML;
         const SpeechRecognition = parentWin.SpeechRecognition || parentWin.webkitSpeechRecognition;
         let recognition = null;
         let isListening = false;
+
+        function speakFeedback(msg) {
+            if (!('speechSynthesis' in parentWin)) return;
+            try {
+                parentWin.speechSynthesis.cancel();
+                const utter = new SpeechSynthesisUtterance(msg);
+                utter.lang = 'en-IN';
+                utter.rate = 1.15;
+                parentWin.speechSynthesis.speak(utter);
+            } catch (e) {}
+        }
 
         const wordMap = {
             "zero": "0", "one": "1", "won": "1",
@@ -146,25 +158,25 @@ def inject_voice_control() -> None:
         ];
 
         const streamKeywords = [
-            { keys: ["brain training", "brain", "training", "iq", "logical", "reasoning", "puzzle", "puzzles"], idx: 0 },
-            { keys: ["class 1", "1st class", "first class", "1 class"], idx: 1 },
-            { keys: ["class 2", "class 3", "class 4", "class 5", "2 to 5", "2-5"], idx: 2 },
-            { keys: ["class 6", "class 7", "class 8", "6 to 8", "6-8"], idx: 3 },
-            { keys: ["class 9", "class 10", "9 to 10", "9-10"], idx: 4 },
-            { keys: ["mpc"], idx: 5 },
-            { keys: ["bipc", "by pc", "biology"], idx: 6 },
-            { keys: ["mec", "cec", "commerce"], idx: 7 },
-            { keys: ["eapcet", "jee", "entrance"], idx: 8 },
-            { keys: ["gate"], idx: 9 },
-            { keys: ["cse", "it", "computer"], idx: 10 },
-            { keys: ["ece", "eee", "electronics", "electrical"], idx: 11 },
-            { keys: ["mechanical", "mech"], idx: 12 },
-            { keys: ["civil"], idx: 13 }
+            { keys: ["brain training", "brain", "training", "iq", "logical", "reasoning", "puzzle", "puzzles"], idx: 0, say: "Brain Training" },
+            { keys: ["class 1", "1st class", "first class", "1 class"], idx: 1, say: "Class 1" },
+            { keys: ["class 2", "class 3", "class 4", "class 5", "2 to 5", "2-5"], idx: 2, say: "Class 2 to 5" },
+            { keys: ["class 6", "class 7", "class 8", "6 to 8", "6-8"], idx: 3, say: "Class 6 to 8" },
+            { keys: ["class 9", "class 10", "9 to 10", "9-10"], idx: 4, say: "Class 9 to 10" },
+            { keys: ["mpc"], idx: 5, say: "Inter MPC" },
+            { keys: ["bipc", "by pc", "biology"], idx: 6, say: "Inter BiPC" },
+            { keys: ["mec", "cec", "commerce"], idx: 7, say: "Inter MEC and CEC" },
+            { keys: ["eapcet", "jee", "entrance"], idx: 8, say: "EAPCET and JEE" },
+            { keys: ["gate"], idx: 9, say: "GATE" },
+            { keys: ["cse", "it", "computer"], idx: 10, say: "CSE and IT" },
+            { keys: ["ece", "eee", "electronics", "electrical"], idx: 11, say: "ECE and EEE" },
+            { keys: ["mechanical", "mech"], idx: 12, say: "Mechanical" },
+            { keys: ["civil"], idx: 13, say: "Civil" }
         ];
 
         const winOptions =;
 
-        function selectStreamlitOption(boxIndex, optionIndex) {
+        function selectStreamlitOption(boxIndex, optionIndex, spokenLabel) {
             const boxes = parentDoc.querySelectorAll('[data-baseweb="select"]');
             const box = boxes[boxIndex];
             if (!box) return;
@@ -172,12 +184,10 @@ def inject_voice_control() -> None:
             const targetText = boxIndex === 0 ? streamLabels[optionIndex] : winLabels[optionIndex];
             if (!targetText) return;
 
-            // 1. Click the inner BaseWeb wrapper div to open the dropdown
             const clickable = box.firstElementChild || box;
             clickable.click();
 
             setTimeout(() => {
-                // 2. Filter via React's native input setter on desktop viewports
                 const input = box.querySelector('input');
                 if (input && !input.readOnly) {
                     const nativeSetter = Object.getOwnPropertyDescriptor(parentWin.HTMLInputElement.prototype, 'value').set;
@@ -185,7 +195,6 @@ def inject_voice_control() -> None:
                     input.dispatchEvent(new Event('input', { bubbles: true }));
                 }
 
-                // 3. Locate the option in the portal listbox (scrolling if virtualized on mobile)
                 setTimeout(() => {
                     const listbox = parentDoc.querySelector('ul[role="listbox"]');
                     if (listbox && (!input || input.readOnly)) {
@@ -197,6 +206,7 @@ def inject_voice_control() -> None:
                         if (match) {
                             match.scrollIntoView({ block: 'nearest' });
                             match.click();
+                            if (spokenLabel) speakFeedback("Selected " + spokenLabel);
                         }
                     }, 60);
                 }, 100);
@@ -219,6 +229,7 @@ def inject_voice_control() -> None:
                     for (let b of parentDoc.querySelectorAll('button')) {
                         if ((b.innerText || "").toLowerCase().includes("reset")) {
                             b.click();
+                            speakFeedback("Match reset");
                             break;
                         }
                     }
@@ -228,43 +239,48 @@ def inject_voice_control() -> None:
                     for (let b of parentDoc.querySelectorAll('button, a')) {
                         if ((b.innerText || "").toLowerCase().includes("csv")) {
                             b.click();
+                            speakFeedback("Downloading CSV report");
                             break;
                         }
                     }
                 }
-                // 3. Questions per Team dropdown (e.g., "select 10 questions", "20 questions")
+                // 3. Questions per Team dropdown (e.g., "select 10 questions", "10 questions")
                 else if (/question|match|round/.test(sp)) {
                     const qMatch = sp.match(/\b(3|5|7|10|20|50)\b/);
                     if (qMatch) {
-                        const qIdx = winOptions.indexOf(parseInt(qMatch[1], 10));
+                        const qVal = parseInt(qMatch[1], 10);
+                        const qIdx = winOptions.indexOf(qVal);
                         if (qIdx !== -1) {
-                            selectStreamlitOption(1, qIdx);
+                            selectStreamlitOption(1, qIdx, qVal + " questions per team");
                         }
                     }
                 }
-                // 4. Curriculum Stream dropdown (e.g., "select GATE", "choose MPC", "change stream to Civil")
+                // 4. Curriculum Stream dropdown (e.g., "select GATE", "MPC")
                 else {
-                    let foundIdx = -1;
+                    let foundItem = null;
                     if (!/\b(team a|team alpha|team 1|team b|team omega|team 2|answer)\b/.test(sp)) {
                         const cleanStreamSp = sp.replace(/\b(select|choose|pick|open|change|switch|stream|dropdown|menu|to)\b/g, " ").trim();
                         for (let item of streamKeywords) {
                             if (item.keys.some(k => cleanStreamSp.includes(k))) {
-                                foundIdx = item.idx;
+                                foundItem = item;
                                 break;
                             }
                         }
                     }
 
-                    if (foundIdx !== -1) {
-                        selectStreamlitOption(0, foundIdx);
+                    if (foundItem) {
+                        selectStreamlitOption(0, foundItem.idx, foundItem.say);
                     } else {
-                        // 5. Team A / Team B Answer Buttons (e.g., "Team A answer 42", "Team B answer is -5")
+                        // 5. Team A / Team B Answer Buttons (e.g., "Team A 150", "Team A answer 150", "Team B -5")
                         let side = "any";
+                        let sideLabel = "";
                         if (/team a|team alpha|left|blue|team 1/.test(sp)) {
                             side = "left";
+                            sideLabel = "Team A ";
                             sp = sp.replace(/team a|team alpha|left|blue|team 1/g, "");
                         } else if (/team b|team omega|right|yellow|team 2/.test(sp)) {
                             side = "right";
+                            sideLabel = "Team B ";
                             sp = sp.replace(/team b|team omega|right|yellow|team 2/g, "");
                         }
 
@@ -273,7 +289,8 @@ def inject_voice_control() -> None:
                         const half = parentWin.innerWidth / 2;
                         for (let b of parentDoc.querySelectorAll('button')) {
                             if (b.id === 'arena-voice-btn') continue;
-                            const lbl = (b.innerText || "").trim().toLowerCase();
+                            const rawLbl = (b.innerText || "").trim();
+                            const lbl = rawLbl.toLowerCase();
                             if (!lbl || lbl.includes("reset") || lbl.includes("csv")) continue;
 
                             const r = b.getBoundingClientRect();
@@ -287,6 +304,7 @@ def inject_voice_control() -> None:
                             const compactSp = sp.replace(/\s+/g, "");
                             if (lbl === sp || compactLbl === compactSp) {
                                 b.click();
+                                speakFeedback(sideLabel + rawLbl);
                                 break;
                             }
                         }
@@ -317,6 +335,7 @@ def inject_voice_control() -> None:
             btn.innerText = '🎙️ Listening...';
             guide.style.display = 'block';
             guide.innerHTML = defaultGuideHTML;
+            speakFeedback("Voice control active");
         }
 
         function stopVoice() {
