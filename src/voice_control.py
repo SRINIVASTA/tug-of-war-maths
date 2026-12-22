@@ -28,47 +28,7 @@ def sync_voice_params(streams: tuple, win_options: tuple) -> None:
 
 
 def inject_voice_control() -> None:
-    """Applies voice-selected stream/question query params in Python and injects the Web Speech UI."""
-    streams = st.session_state.get("_voice_streams", DEFAULT_STREAMS)
-    win_opts = st.session_state.get("_voice_win_options", DEFAULT_WIN_OPTIONS)
-
-    # 1. Read URL query params set by voice commands BEFORE app.py renders the selectboxes
-    qp = st.query_params
-    changed = False
-
-    if "v_stream" in qp:
-        try:
-            s_idx = int(qp["v_stream"])
-            if 0 <= s_idx < len(streams):
-                st.session_state.stream = streams[s_idx]
-                changed = True
-        except ValueError:
-            pass
-        del qp["v_stream"]
-
-    if "v_win" in qp:
-        try:
-            w_idx = int(qp["v_win"])
-            if 0 <= w_idx < len(win_opts):
-                st.session_state.win_threshold = win_opts[w_idx]
-                changed = True
-        except ValueError:
-            pass
-        del qp["v_win"]
-
-    # Reset current match questions cleanly if stream or match length changed
-    if changed and "seen_a" in st.session_state:
-        st.session_state.rope_pos = 0
-        st.session_state.team_a_score = 0
-        st.session_state.team_b_score = 0
-        st.session_state.q_count_a = 0
-        st.session_state.q_count_b = 0
-        st.session_state.seen_a = set()
-        st.session_state.seen_b = set()
-        st.session_state.celebrated = False
-        st.session_state.pop("prob_a", None)
-        st.session_state.pop("prob_b", None)
-
+    """Injects the continuous Web Speech API voice controller into the parent Streamlit DOM."""
     voice_html = r"""
     <script>
     (function() {
@@ -147,7 +107,8 @@ def inject_voice_control() -> None:
             "thirteen": "13", "fourteen": "14", "fifteen": "15",
             "sixteen": "16", "seventeen": "17", "eighteen": "18",
             "nineteen": "19", "twenty": "20", "thirty": "30",
-            "forty": "40", "fifty": "50", "hundred": "100", "minus ": "-"
+            "forty": "40", "fifty": "50", "hundred": "100",
+            "minus ": "-", "negative ": "-", "equals ": "=", "equal ": "="
         };
 
         function normalize(text) {
@@ -175,13 +136,21 @@ def inject_voice_control() -> None:
             { keys: ["civil"], idx: 13 }
         ];
 
-        const winOptions = new Array(3, 5, 7, 10, 20, 50);
+        const winOptions =;
 
-        function applyDropdownViaUrl(paramKey, targetIdx) {
-            const url = new URL(parentWin.location.href);
-            url.searchParams.set(paramKey, targetIdx);
-            url.searchParams.set('v_auto', '1');
-            parentWin.location.href = url.toString();
+        function selectStreamlitOption(boxIndex, optionIndex) {
+            const boxes = parentDoc.querySelectorAll('[data-baseweb="select"]');
+            if (!boxes[boxIndex]) return;
+
+            const trigger = boxes[boxIndex].querySelector('div[role="combobox"]') || boxes[boxIndex];
+            trigger.click();
+
+            setTimeout(() => {
+                const options = parentDoc.querySelectorAll('ul[role="listbox"] li[role="option"]');
+                if (options[optionIndex]) {
+                    options[optionIndex].click();
+                }
+            }, 140);
         }
 
         if (SpeechRecognition) {
@@ -219,8 +188,7 @@ def inject_voice_control() -> None:
                     if (qMatch) {
                         const qIdx = winOptions.indexOf(parseInt(qMatch[1], 10));
                         if (qIdx !== -1) {
-                            applyDropdownViaUrl('v_win', qIdx);
-                            return;
+                            selectStreamlitOption(1, qIdx);
                         }
                     }
                 }
@@ -235,8 +203,7 @@ def inject_voice_control() -> None:
                     }
 
                     if (foundIdx !== -1) {
-                        applyDropdownViaUrl('v_stream', foundIdx);
-                        return;
+                        selectStreamlitOption(0, foundIdx);
                     } else {
                         // 5. Team A / Team B Answer Buttons
                         let side = "any";
@@ -270,6 +237,7 @@ def inject_voice_control() -> None:
                         }
                     }
                 }
+
                 setTimeout(() => {
                     if (isListening) guide.innerHTML = defaultGuideHTML;
                 }, 2200);
@@ -309,11 +277,6 @@ def inject_voice_control() -> None:
             if (!isListening) startVoice();
             else stopVoice();
         };
-
-        // Auto-resume listening immediately after a voice-triggered dropdown switch
-        if (new URLSearchParams(parentWin.location.search).get('v_auto') === '1') {
-            setTimeout(startVoice, 350);
-        }
     })();
     </script>
     """
