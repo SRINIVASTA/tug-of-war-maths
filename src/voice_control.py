@@ -137,23 +137,26 @@ def inject_voice_control() -> None:
         const winOptions = new Array(3, 5, 7, 10, 20, 50);
 
         function selectStreamlitOption(boxIndex, optionIndex) {
-            const boxes = parentDoc.querySelectorAll('[data-baseweb="select"]');
-            const box = boxes[boxIndex];
-            if (!box) return;
-
             const targetText = boxIndex === 0 ? streamLabels[optionIndex] : winLabels[optionIndex];
-            const trigger = box.querySelector('[role="combobox"]') || box.firstElementChild || box;
-            trigger.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+            if (!targetText) return;
+
+            // 1. Find the two top popover buttons (📚 Stream and 🎯 Questions)
+            const popovers = Array.from(parentDoc.querySelectorAll('button')).filter(b => {
+                const txt = (b.innerText || "").trim();
+                return txt.startsWith("📚") || txt.startsWith("🎯");
+            });
+
+            const trigger = popovers[boxIndex];
+            if (!trigger) return;
             trigger.click();
 
+            // 2. Click the matching native st.button inside the opened popover
             setTimeout(() => {
-                const options = Array.from(parentDoc.querySelectorAll('ul[role="listbox"] li[role="option"]'));
-                const match = options.find(el => (el.innerText || "").trim() === targetText) || options[optionIndex];
-                if (match) {
-                    match.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-                    match.click();
-                }
-            }, 180);
+                const match = Array.from(parentDoc.querySelectorAll('button')).find(
+                    b => (b.innerText || "").trim() === targetText
+                );
+                if (match) match.click();
+            }, 150);
         }
 
         if (SpeechRecognition) {
