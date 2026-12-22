@@ -54,7 +54,7 @@ def inject_voice_control() -> None:
 
         const guide = parentDoc.createElement('div');
         guide.id = 'arena-voice-guide';
-        guide.innerHTML = '💡 Say: <b>"Team A [ans]"</b> • <b>"Team B [ans]"</b> • <b>"Brain Training / Class 1 / MPC"</b> • <b>"10 questions"</b> • <b>"Reset"</b>';
+        guide.innerHTML = '💡 Say: <b>"Team A answer [ans]"</b> • <b>"Team B answer [ans]"</b> • <b>"Select MPC / GATE"</b> • <b>"Select 10 questions"</b> • <b>"Reset"</b>';
         Object.assign(guide.style, {
             display: 'none',
             background: 'rgba(15, 23, 42, 0.94)',
@@ -97,13 +97,13 @@ def inject_voice_control() -> None:
         let isListening = false;
 
         const wordMap = {
-            "zero": "0", "one": "1", "won": "1", "first": "1",
-            "two": "2", "to": "2", "too": "2", "second": "2",
-            "three": "3", "tree": "3", "third": "3",
-            "four": "4", "for": "4", "fourth": "4",
-            "five": "5", "fifth": "5", "fine": "5",
+            "zero": "0", "one": "1", "won": "1",
+            "two": "2", "to": "2", "too": "2",
+            "three": "3", "tree": "3",
+            "four": "4", "for": "4",
+            "five": "5", "fine": "5",
             "six": "6", "seven": "7", "eight": "8", "nine": "9",
-            "ten": "10", "tenth": "10", "eleven": "11", "twelve": "12",
+            "ten": "10", "eleven": "11", "twelve": "12",
             "thirteen": "13", "fourteen": "14", "fifteen": "15",
             "sixteen": "16", "seventeen": "17", "eighteen": "18",
             "nineteen": "19", "twenty": "20", "thirty": "30",
@@ -121,7 +121,7 @@ def inject_voice_control() -> None:
 
         const streamKeywords = [
             { keys: ["brain training", "brain", "training", "iq", "logical", "reasoning", "puzzle", "puzzles"], idx: 0 },
-            { keys: ["class 1", "1st class", "1 class"], idx: 1 },
+            { keys: ["class 1", "1st class", "first class", "1 class"], idx: 1 },
             { keys: ["class 2", "class 3", "class 4", "class 5", "2 to 5", "2-5"], idx: 2 },
             { keys: ["class 6", "class 7", "class 8", "6 to 8", "6-8"], idx: 3 },
             { keys: ["class 9", "class 10", "9 to 10", "9-10"], idx: 4 },
@@ -147,10 +147,13 @@ def inject_voice_control() -> None:
 
             setTimeout(() => {
                 const options = parentDoc.querySelectorAll('ul[role="listbox"] li[role="option"]');
-                if (options[optionIndex]) {
-                    options[optionIndex].click();
+                const target = options[optionIndex];
+                if (target) {
+                    target.scrollIntoView({ block: 'nearest' });
+                    target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+                    target.click();
                 }
-            }, 140);
+            }, 160);
         }
 
         if (SpeechRecognition) {
@@ -182,7 +185,7 @@ def inject_voice_control() -> None:
                         }
                     }
                 }
-                // 3. Questions per Team dropdown
+                // 3. Questions per Team dropdown (e.g., "select 10 questions", "20 questions")
                 else if (/question|match|round/.test(sp)) {
                     const qMatch = sp.match(/\b(3|5|7|10|20|50)\b/);
                     if (qMatch) {
@@ -192,28 +195,35 @@ def inject_voice_control() -> None:
                         }
                     }
                 }
-                // 4. Curriculum Stream dropdown
+                // 4. Curriculum Stream dropdown (e.g., "select GATE", "choose MPC", "change stream to Civil")
                 else {
                     let foundIdx = -1;
-                    for (let item of streamKeywords) {
-                        if (item.keys.some(k => sp.includes(k))) {
-                            foundIdx = item.idx;
-                            break;
+                    // Only match stream keywords when not explicitly answering for Team A/B
+                    if (!/\b(team a|team alpha|team 1|team b|team omega|team 2|answer)\b/.test(sp)) {
+                        const cleanStreamSp = sp.replace(/\b(select|choose|pick|open|change|switch|stream|dropdown|menu|to)\b/g, " ").trim();
+                        for (let item of streamKeywords) {
+                            if (item.keys.some(k => cleanStreamSp.includes(k))) {
+                                foundIdx = item.idx;
+                                break;
+                            }
                         }
                     }
 
                     if (foundIdx !== -1) {
                         selectStreamlitOption(0, foundIdx);
                     } else {
-                        // 5. Team A / Team B Answer Buttons
+                        // 5. Team A / Team B Answer Buttons (e.g., "Team A answer 42", "Team B answer is -5")
                         let side = "any";
                         if (/team a|team alpha|left|blue|team 1/.test(sp)) {
                             side = "left";
-                            sp = sp.replace(/team a|team alpha|left|blue|team 1/g, "").trim();
+                            sp = sp.replace(/team a|team alpha|left|blue|team 1/g, "");
                         } else if (/team b|team omega|right|yellow|team 2/.test(sp)) {
                             side = "right";
-                            sp = sp.replace(/team b|team omega|right|yellow|team 2/g, "").trim();
+                            sp = sp.replace(/team b|team omega|right|yellow|team 2/g, "");
                         }
+
+                        // Remove natural speech filler words so only the answer value remains
+                        sp = sp.replace(/\b(the|answer|is|equals|equal|option|choice|select|click)\b/g, "").trim();
 
                         const half = parentWin.innerWidth / 2;
                         for (let b of parentDoc.querySelectorAll('button')) {
