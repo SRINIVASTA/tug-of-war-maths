@@ -82,7 +82,8 @@ def init_session() -> None:
 
 
 def reset_match(new_stream: str) -> None:
-    st.session_state.stream = new_stream
+    if st.session_state.stream != new_stream:
+        st.session_state.stream = new_stream
     st.session_state.rope_pos = 0
     st.session_state.team_a_score = 0
     st.session_state.team_b_score = 0
