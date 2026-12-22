@@ -49,7 +49,7 @@ def inject_voice_control() -> None:
 
         const guide = parentDoc.createElement('div');
         guide.id = 'arena-voice-guide';
-        guide.innerHTML = '💡 Say: <b>"Team A 150"</b> • <b>"Select GATE"</b> • <b>"Select 10 questions"</b> • <b>"Reset"</b>';
+        guide.innerHTML = '💡 Say: <b>"Team A option B"</b> • <b>"Team B C"</b> • <b>"Select GATE"</b> • <b>"Select 10 questions"</b> • <b>"Reset"</b>';
         Object.assign(guide.style, {
             display: 'none', background: 'rgba(15, 23, 42, 0.94)', color: '#e2e8f0',
             border: '1px solid #38bdf8', borderRadius: '50px', padding: '6px 14px',
@@ -233,11 +233,20 @@ def inject_voice_control() -> None:
 
                         sp = sp.replace(/\b(the|answer|is|equals|equal|option|choice|select|click)\b/g, "").trim();
 
+                        // Map spoken option letters ("Team A A", "Team B option C", "Team A bee")
+                        const letterAliases = {
+                            "a": "a)", "hey": "a)",
+                            "b": "b)", "be": "b)", "bee": "b)",
+                            "c": "c)", "see": "c)", "sea": "c)",
+                            "d": "d)", "dee": "d)"
+                        };
+                        const targetPrefix = letterAliases[sp] || null;
+
                         const half = parentWin.innerWidth / 2;
                         for (let b of parentDoc.querySelectorAll('button')) {
                             if (b.id === 'arena-voice-btn') continue;
                             const lbl = (b.innerText || "").trim().toLowerCase();
-                            if (!lbl || lbl.includes("reset") || lbl.includes("csv")) continue;
+                            if (!lbl || lbl.includes("reset") || lbl.includes("csv") || lbl.startsWith("📚") || lbl.startsWith("🎯")) continue;
 
                             const r = b.getBoundingClientRect();
                             if (r.width === 0 || r.height === 0) continue;
@@ -246,11 +255,17 @@ def inject_voice_control() -> None:
                             if (side === "left" && !isLeft) continue;
                             if (side === "right" && isLeft) continue;
 
-                            if (lbl === sp || lbl.replace(/\s+/g, "") === sp.replace(/\s+/g, "")) {
+                            const valueOnly = lbl.replace(/^[a-d]\)\s*/, "");
+                            if (
+                                (targetPrefix && lbl.startsWith(targetPrefix)) ||
+                                valueOnly === sp ||
+                                valueOnly.replace(/\s+/g, "") === sp.replace(/\s+/g, "")
+                            ) {
                                 b.click();
                                 break;
                             }
                         }
+
                     }
                 }
 
