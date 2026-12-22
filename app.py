@@ -256,25 +256,24 @@ else:
             )
             a_r1c1, a_r1c2 = st.columns(2)
             with a_r1c1:
-                if st.button(pa.choices[0], key="a_opt_0", use_container_width=True):
+                if st.button(f"A) {pa.choices[0]}", key="a_opt_0", use_container_width=True):
                     handle_answer("A", pa.choices[0])
                     st.rerun()
             with a_r1c2:
-                if st.button(pa.choices[1], key="a_opt_1", use_container_width=True):
+                if st.button(f"B) {pa.choices[1]}", key="a_opt_1", use_container_width=True):
                     handle_answer("A", pa.choices[1])
                     st.rerun()
 
             a_r2c1, a_r2c2 = st.columns(2)
             with a_r2c1:
-                if st.button(pa.choices[2], key="a_opt_2", use_container_width=True):
+                if st.button(f"C) {pa.choices[2]}", key="a_opt_2", use_container_width=True):
                     handle_answer("A", pa.choices[2])
                     st.rerun()
             with a_r2c2:
-                if st.button(pa.choices[3], key="a_opt_3", use_container_width=True):
+                if st.button(f"D) {pa.choices[3]}", key="a_opt_3", use_container_width=True):
                     handle_answer("A", pa.choices[3])
                     st.rerun()
 
-    # TEAM B PANEL
     # TEAM B PANEL
     with col_b:
         if b_done:
@@ -288,21 +287,21 @@ else:
             )
             b_r1c1, b_r1c2 = st.columns(2)
             with b_r1c1:
-                if st.button(pb.choices[0], key="b_opt_0", use_container_width=True):
+                if st.button(f"A) {pb.choices[0]}", key="b_opt_0", use_container_width=True):
                     handle_answer("B", pb.choices[0])
                     st.rerun()
             with b_r1c2:
-                if st.button(pb.choices[1], key="b_opt_1", use_container_width=True):
+                if st.button(f"B) {pb.choices[1]}", key="b_opt_1", use_container_width=True):
                     handle_answer("B", pb.choices[1])
                     st.rerun()
 
             b_r2c1, b_r2c2 = st.columns(2)
             with b_r2c1:
-                if st.button(pb.choices[2], key="b_opt_2", use_container_width=True):
+                if st.button(f"C) {pb.choices[2]}", key="b_opt_2", use_container_width=True):
                     handle_answer("B", pb.choices[2])
                     st.rerun()
             with b_r2c2:
-                if st.button(pb.choices[3], key="b_opt_3", use_container_width=True):
+                if st.button(f"D) {pb.choices[3]}", key="b_opt_3", use_container_width=True):
                     handle_answer("B", pb.choices[3])
                     st.rerun()
 
