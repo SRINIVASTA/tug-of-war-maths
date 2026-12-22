@@ -213,14 +213,29 @@ def inject_voice_control() -> None:
             }, 120);
         }
 
-        if (SpeechRecognition) {
+                if (SpeechRecognition) {
             recognition = new SpeechRecognition();
             recognition.continuous = true;
-            recognition.interimResults = false;
+            recognition.interimResults = true;
             recognition.lang = 'en-IN';
 
+            recognition.onstart = () => {
+                guide.innerHTML = '🎤 <b>Mic active — speak now...</b>';
+            };
+
+            recognition.onerror = (e) => {
+                guide.innerHTML = '⚠️ <b>Mic error: ' + e.error + '</b> (Allow mic in browser)';
+            };
+
             recognition.onresult = (event) => {
-                const raw = event.results[event.results.length - 1][0].transcript;
+                const lastResult = event.results[event.results.length - 1];
+                const raw = lastResult[0].transcript;
+
+                if (!lastResult.isFinal) {
+                    guide.innerHTML = '👂 Hearing: <i>"' + raw.trim() + '..."</i>';
+                    return;
+                }
+
                 let sp = normalize(raw);
                 guide.innerHTML = '🗣️ Heard: <b>"' + raw.trim() + '"</b>';
 
@@ -231,7 +246,7 @@ def inject_voice_control() -> None:
                             b.click();
                             speakFeedback("Match reset");
                             break;
-                        }
+                }
                     }
                 }
                 // 2. CSV Report button
