@@ -141,12 +141,12 @@ def inject_voice_control() -> None:
             if (!targetText) return;
 
             // 1. Find the two top popover buttons (📚 Stream and 🎯 Questions)
-            const popovers = Array.from(parentDoc.querySelectorAll('button')).filter(b => {
+            const getPopovers = () => Array.from(parentDoc.querySelectorAll('button')).filter(b => {
                 const txt = (b.innerText || "").trim();
                 return txt.startsWith("📚") || txt.startsWith("🎯");
             });
 
-            const trigger = popovers[boxIndex];
+            const trigger = getPopovers()[boxIndex];
             if (!trigger) return;
             trigger.click();
 
@@ -155,7 +155,18 @@ def inject_voice_control() -> None:
                 const match = Array.from(parentDoc.querySelectorAll('button')).find(
                     b => (b.innerText || "").trim() === targetText
                 );
-                if (match) match.click();
+                if (match) {
+                    match.click();
+
+                    // 3. Close the popover after Streamlit finishes updating the label
+                    setTimeout(() => {
+                        parentDoc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, bubbles: true }));
+                        const updatedTrigger = getPopovers()[boxIndex];
+                        if (updatedTrigger && updatedTrigger.getAttribute('aria-expanded') === 'true') {
+                            updatedTrigger.click();
+                        }
+                    }, 250);
+                }
             }, 150);
         }
 
