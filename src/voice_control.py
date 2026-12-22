@@ -119,6 +119,32 @@ def inject_voice_control() -> None:
             return s;
         }
 
+        const streamLabels = [
+            "Brain Training - Logical Reasoning & IQ Puzzles",
+            "Class 1 (Add & Subtract ≤ 10)",
+            "Class 2-5 (Operations & Mult/Div)",
+            "Class 6-8 (Percentages & Algebra)",
+            "Class 9-10 (Quadratics, Coord Geometry & Trig)",
+            "Inter - MPC (Calculus, Matrices & Trig)",
+            "Inter - BiPC (Genetics, pH & Bio-Calculations)",
+            "Inter - MEC / CEC (Commerce, Economics & Stats)",
+            "Entrance - EAPCET / JEE (Vectors, Limits & Complex)",
+            "Competitive - GATE (Engg Math & Aptitude)",
+            "B.Tech - CSE / IT (Discrete Math, Binary & Big-O)",
+            "B.Tech - ECE / EEE (Circuits, Signals & Laplace)",
+            "B.Tech - Mechanical (Thermo, Fluids & Mechanics)",
+            "B.Tech - Civil (Structures, Concrete & Geotech)"
+        ];
+
+        const winLabels = [
+            "3 Questions / Team",
+            "5 Questions / Team",
+            "7 Questions / Team",
+            "10 Questions / Team",
+            "20 Questions / Team",
+            "50 Questions / Team"
+        ];
+
         const streamKeywords = [
             { keys: ["brain training", "brain", "training", "iq", "logical", "reasoning", "puzzle", "puzzles"], idx: 0 },
             { keys: ["class 1", "1st class", "first class", "1 class"], idx: 1 },
@@ -136,41 +162,47 @@ def inject_voice_control() -> None:
             { keys: ["civil"], idx: 13 }
         ];
 
-        const winOptions = [3, 5, 7, 10, 20, 50];
+        const winOptions =;
 
         function selectStreamlitOption(boxIndex, optionIndex) {
             const boxes = parentDoc.querySelectorAll('[data-baseweb="select"]');
             const box = boxes[boxIndex];
             if (!box) return;
 
-            // Focus the actual BaseWeb combobox input inside the selectbox
-            const input = box.querySelector('input');
-            if (input) {
-                input.focus();
-            }
-            box.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+            const targetText = boxIndex === 0 ? streamLabels[optionIndex] : winLabels[optionIndex];
+            if (!targetText) return;
 
-            // Wait 150ms for Streamlit's listbox portal to mount, then step down and press Enter
+            // 1. Click the inner BaseWeb wrapper div to open the dropdown
+            const clickable = box.firstElementChild || box;
+            clickable.click();
+
             setTimeout(() => {
-                const options = parentDoc.querySelectorAll('ul[role="listbox"] li[role="option"]');
-                if (options.length > optionIndex) {
-                    // Direct click with full pointer/mouse sequence if option is mounted in DOM
-                    const target = options[optionIndex];
-                    target.scrollIntoView({ block: 'nearest' });
-                    target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-                    target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-                    target.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
-                    target.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-                    target.click();
-                } else if (input) {
-                    // Fallback: ArrowDown + Enter navigation for virtualized lists
-                    for (let i = 0; i <= optionIndex; i++) {
-                        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, bubbles: true }));
-                    }
-                    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
+                // 2. Filter via React's native input setter on desktop viewports
+                const input = box.querySelector('input');
+                if (input && !input.readOnly) {
+                    const nativeSetter = Object.getOwnPropertyDescriptor(parentWin.HTMLInputElement.prototype, 'value').set;
+                    nativeSetter.call(input, targetText);
+                    input.dispatchEvent(new Event('input', { bubbles: true }));
                 }
-            }, 150);
+
+                // 3. Locate the option in the portal listbox (scrolling if virtualized on mobile)
+                setTimeout(() => {
+                    const listbox = parentDoc.querySelector('ul[role="listbox"]');
+                    if (listbox && (!input || input.readOnly)) {
+                        listbox.scrollTop = optionIndex * 40;
+                    }
+                    setTimeout(() => {
+                        const options = Array.from(parentDoc.querySelectorAll('[role="option"]'));
+                        const match = options.find(el => (el.innerText || "").trim() === targetText) || options[optionIndex];
+                        if (match) {
+                            match.scrollIntoView({ block: 'nearest' });
+                            match.click();
+                        }
+                    }, 60);
+                }, 100);
+            }, 120);
         }
+
         if (SpeechRecognition) {
             recognition = new SpeechRecognition();
             recognition.continuous = true;
@@ -182,6 +214,7 @@ def inject_voice_control() -> None:
                 let sp = normalize(raw);
                 guide.innerHTML = '🗣️ Heard: <b>"' + raw.trim() + '"</b>';
 
+                // 1. Reset button
                 if (/reset|restart|new match|new game/.test(sp)) {
                     for (let b of parentDoc.querySelectorAll('button')) {
                         if ((b.innerText || "").toLowerCase().includes("reset")) {
@@ -189,14 +222,18 @@ def inject_voice_control() -> None:
                             break;
                         }
                     }
-                } else if (/csv|export|download|report/.test(sp)) {
+                }
+                // 2. CSV Report button
+                else if (/csv|export|download|report/.test(sp)) {
                     for (let b of parentDoc.querySelectorAll('button, a')) {
                         if ((b.innerText || "").toLowerCase().includes("csv")) {
                             b.click();
                             break;
                         }
                     }
-                } else if (/question|match|round/.test(sp)) {
+                }
+                // 3. Questions per Team dropdown (e.g., "select 10 questions", "20 questions")
+                else if (/question|match|round/.test(sp)) {
                     const qMatch = sp.match(/\b(3|5|7|10|20|50)\b/);
                     if (qMatch) {
                         const qIdx = winOptions.indexOf(parseInt(qMatch[1], 10));
@@ -204,7 +241,9 @@ def inject_voice_control() -> None:
                             selectStreamlitOption(1, qIdx);
                         }
                     }
-                } else {
+                }
+                // 4. Curriculum Stream dropdown (e.g., "select GATE", "choose MPC", "change stream to Civil")
+                else {
                     let foundIdx = -1;
                     if (!/\b(team a|team alpha|team 1|team b|team omega|team 2|answer)\b/.test(sp)) {
                         const cleanStreamSp = sp.replace(/\b(select|choose|pick|open|change|switch|stream|dropdown|menu|to)\b/g, " ").trim();
@@ -219,6 +258,7 @@ def inject_voice_control() -> None:
                     if (foundIdx !== -1) {
                         selectStreamlitOption(0, foundIdx);
                     } else {
+                        // 5. Team A / Team B Answer Buttons (e.g., "Team A answer 42", "Team B answer is -5")
                         let side = "any";
                         if (/team a|team alpha|left|blue|team 1/.test(sp)) {
                             side = "left";
