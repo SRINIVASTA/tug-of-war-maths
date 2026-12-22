@@ -13,7 +13,6 @@ st.set_page_config(
 )
 
 inject_kiosk_css()
-inject_voice_control()
 
 STREAMS = (
     "Brain Training - Logical Reasoning & IQ Puzzles",
@@ -45,6 +44,7 @@ def generate_unique_problem(stream: str, seen_set: set, max_attempts: int = 200)
         prob = MathEngine.generate(stream)
     seen_set.add(prob.question)
     return prob
+
 
 def init_session() -> None:
     if "stream" not in st.session_state:
@@ -99,6 +99,10 @@ def reset_match(new_stream: str) -> None:
     )
     st.session_state.start_a = time.time()
     st.session_state.start_b = time.time()
+
+
+def on_dropdown_change() -> None:
+    reset_match(st.session_state.stream)
 
 
 def handle_answer(team: str, selected: str) -> None:
@@ -157,35 +161,32 @@ def handle_answer(team: str, selected: str) -> None:
         }
     )
 
-sync_voice_params(STREAMS, WIN_OPTIONS)
+
 init_session()
+sync_voice_params(STREAMS, WIN_OPTIONS)
+inject_voice_control()
 
 # --- TOP CONTROL BAR ---
 ctrl_col1, ctrl_col2, ctrl_col3, ctrl_col4 = st.columns((4, 2, 1.5, 2))
 
 with ctrl_col1:
-    chosen_stream = st.selectbox(
+    st.selectbox(
         "Curriculum Stream",
         STREAMS,
-        index=STREAMS.index(st.session_state.stream),
+        key="stream",
+        on_change=on_dropdown_change,
         label_visibility="collapsed",
     )
-    if chosen_stream != st.session_state.stream:
-        reset_match(chosen_stream)
-        st.rerun()
 
 with ctrl_col2:
-    chosen_limit = st.selectbox(
+    st.selectbox(
         "Questions per Team",
         WIN_OPTIONS,
-        index=WIN_OPTIONS.index(st.session_state.win_threshold),
+        key="win_threshold",
+        on_change=on_dropdown_change,
         format_func=lambda x: f"{x} Questions / Team",
         label_visibility="collapsed",
     )
-    if chosen_limit != st.session_state.win_threshold:
-        st.session_state.win_threshold = chosen_limit
-        reset_match(st.session_state.stream)
-        st.rerun()
 
 with ctrl_col3:
     if st.button("🔄 Reset", use_container_width=True):
@@ -276,6 +277,7 @@ else:
                     handle_answer("A", pa.choices[3])
                     st.rerun()
 
+    # TEAM B PANEL
     # TEAM B PANEL
     with col_b:
         if b_done:
