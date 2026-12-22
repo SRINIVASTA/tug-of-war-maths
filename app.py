@@ -171,23 +171,19 @@ inject_voice_control()
 ctrl_col1, ctrl_col2, ctrl_col3, ctrl_col4 = st.columns((4, 2, 1.5, 2))
 
 with ctrl_col1:
-    st.selectbox(
-        "Curriculum Stream",
-        STREAMS,
-        key="stream",
-        on_change=on_dropdown_change,
-        label_visibility="collapsed",
-    )
+    with st.popover(f"📚 {st.session_state.stream}", use_container_width=True):
+        for s_item in STREAMS:
+            if st.button(s_item, key=f"btn_stream_{s_item}", use_container_width=True):
+                reset_match(s_item)
+                st.rerun()
 
 with ctrl_col2:
-    st.selectbox(
-        "Questions per Team",
-        WIN_OPTIONS,
-        key="win_threshold",
-        on_change=on_dropdown_change,
-        format_func=lambda x: f"{x} Questions / Team",
-        label_visibility="collapsed",
-    )
+    with st.popover(f"🎯 {st.session_state.win_threshold} Questions / Team", use_container_width=True):
+        for w_item in WIN_OPTIONS:
+            if st.button(f"{w_item} Questions / Team", key=f"btn_win_{w_item}", use_container_width=True):
+                st.session_state.win_threshold = w_item
+                reset_match(st.session_state.stream)
+                st.rerun()
 
 with ctrl_col3:
     if st.button("🔄 Reset", use_container_width=True):
