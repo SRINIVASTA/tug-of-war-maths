@@ -136,7 +136,7 @@ def inject_voice_control() -> None:
             { keys: ["civil"], idx: 13 }
         ];
 
-        const winOptions =;
+        const winOptions = [3, 5, 7, 10, 20, 50];
 
         function selectStreamlitOption(boxIndex, optionIndex) {
             const boxes = parentDoc.querySelectorAll('[data-baseweb="select"]');
@@ -167,7 +167,6 @@ def inject_voice_control() -> None:
                 let sp = normalize(raw);
                 guide.innerHTML = '🗣️ Heard: <b>"' + raw.trim() + '"</b>';
 
-                // 1. Reset button
                 if (/reset|restart|new match|new game/.test(sp)) {
                     for (let b of parentDoc.querySelectorAll('button')) {
                         if ((b.innerText || "").toLowerCase().includes("reset")) {
@@ -175,18 +174,14 @@ def inject_voice_control() -> None:
                             break;
                         }
                     }
-                }
-                // 2. CSV Report button
-                else if (/csv|export|download|report/.test(sp)) {
+                } else if (/csv|export|download|report/.test(sp)) {
                     for (let b of parentDoc.querySelectorAll('button, a')) {
                         if ((b.innerText || "").toLowerCase().includes("csv")) {
                             b.click();
                             break;
                         }
                     }
-                }
-                // 3. Questions per Team dropdown (e.g., "select 10 questions", "20 questions")
-                else if (/question|match|round/.test(sp)) {
+                } else if (/question|match|round/.test(sp)) {
                     const qMatch = sp.match(/\b(3|5|7|10|20|50)\b/);
                     if (qMatch) {
                         const qIdx = winOptions.indexOf(parseInt(qMatch[1], 10));
@@ -194,11 +189,8 @@ def inject_voice_control() -> None:
                             selectStreamlitOption(1, qIdx);
                         }
                     }
-                }
-                // 4. Curriculum Stream dropdown (e.g., "select GATE", "choose MPC", "change stream to Civil")
-                else {
+                } else {
                     let foundIdx = -1;
-                    // Only match stream keywords when not explicitly answering for Team A/B
                     if (!/\b(team a|team alpha|team 1|team b|team omega|team 2|answer)\b/.test(sp)) {
                         const cleanStreamSp = sp.replace(/\b(select|choose|pick|open|change|switch|stream|dropdown|menu|to)\b/g, " ").trim();
                         for (let item of streamKeywords) {
@@ -212,7 +204,6 @@ def inject_voice_control() -> None:
                     if (foundIdx !== -1) {
                         selectStreamlitOption(0, foundIdx);
                     } else {
-                        // 5. Team A / Team B Answer Buttons (e.g., "Team A answer 42", "Team B answer is -5")
                         let side = "any";
                         if (/team a|team alpha|left|blue|team 1/.test(sp)) {
                             side = "left";
@@ -222,7 +213,6 @@ def inject_voice_control() -> None:
                             sp = sp.replace(/team b|team omega|right|yellow|team 2/g, "");
                         }
 
-                        // Remove natural speech filler words so only the answer value remains
                         sp = sp.replace(/\b(the|answer|is|equals|equal|option|choice|select|click)\b/g, "").trim();
 
                         const half = parentWin.innerWidth / 2;
@@ -290,4 +280,4 @@ def inject_voice_control() -> None:
     })();
     </script>
     """
-    components.html(voice_html, height=0, width=0)
+    components.html(voice_html, height=1, width=1)
