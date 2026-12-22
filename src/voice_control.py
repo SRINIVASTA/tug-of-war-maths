@@ -140,22 +140,37 @@ def inject_voice_control() -> None:
 
         function selectStreamlitOption(boxIndex, optionIndex) {
             const boxes = parentDoc.querySelectorAll('[data-baseweb="select"]');
-            if (!boxes[boxIndex]) return;
+            const box = boxes[boxIndex];
+            if (!box) return;
 
-            const trigger = boxes[boxIndex].querySelector('div[role="combobox"]') || boxes[boxIndex];
-            trigger.click();
+            // Focus the actual BaseWeb combobox input inside the selectbox
+            const input = box.querySelector('input');
+            if (input) {
+                input.focus();
+            }
+            box.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
 
+            // Wait 150ms for Streamlit's listbox portal to mount, then step down and press Enter
             setTimeout(() => {
                 const options = parentDoc.querySelectorAll('ul[role="listbox"] li[role="option"]');
-                const target = options[optionIndex];
-                if (target) {
+                if (options.length > optionIndex) {
+                    // Direct click with full pointer/mouse sequence if option is mounted in DOM
+                    const target = options[optionIndex];
                     target.scrollIntoView({ block: 'nearest' });
+                    target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
                     target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+                    target.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+                    target.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
                     target.click();
+                } else if (input) {
+                    // Fallback: ArrowDown + Enter navigation for virtualized lists
+                    for (let i = 0; i <= optionIndex; i++) {
+                        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', keyCode: 40, bubbles: true }));
+                    }
+                    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }));
                 }
-            }, 160);
+            }, 150);
         }
-
         if (SpeechRecognition) {
             recognition = new SpeechRecognition();
             recognition.continuous = true;
