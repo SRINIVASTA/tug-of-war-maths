@@ -134,7 +134,7 @@ def inject_voice_control() -> None:
             { keys: ["civil"], idx: 13 }
         ];
 
-        const winOptions =;
+        const winOptions = new Array(3, 5, 7, 10, 20, 50);
 
         function selectStreamlitOption(boxIndex, optionIndex) {
             const boxes = parentDoc.querySelectorAll('[data-baseweb="select"]');
@@ -248,9 +248,17 @@ def inject_voice_control() -> None:
             };
         }
 
-        function startVoice() {
+        async function startVoice() {
             if (!recognition) {
                 alert("SpeechRecognition is not supported in this browser. Use Chrome or Edge.");
+                return;
+            }
+            try {
+                const stream = await parentWin.navigator.mediaDevices.getUserMedia({ audio: true });
+                stream.getTracks().forEach(t => t.stop());
+            } catch (err) {
+                guide.style.display = 'block';
+                guide.innerHTML = '⚠️ <b>Mic blocked:</b> ' + err.message;
                 return;
             }
             isListening = true;
